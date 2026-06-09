@@ -1,4 +1,4 @@
-# Forex: Quantitative Trading Engine (v1.3)
+# Forex: Quantitative Signal Engine (v1.3)
 
 A fully automated, multi-threaded algorithmic trading engine built in Python. Designed to interface directly with the Oanda v3 REST API, this system dynamically scans available forex pairs, processes historical market data, and executes a custom Stochastic Bollinger Band strategy across dozens of concurrent threads.
 
