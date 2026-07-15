@@ -147,7 +147,9 @@ if __name__ == "__main__":
             laggards = run_cycle(bots, MAX_WORKERS, CYCLE_TIMEOUT)
 
             elapsed = time.time() - start
+
             ok = len(bots) - len(laggards)
+            print(ok)
             log.info(f"Cycle finished in {elapsed:.2f}s — {ok}/{len(bots)} succeeded")
 
             log.info("[Dispatcher] Checking ledger for updates...")
