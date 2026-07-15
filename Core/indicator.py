@@ -9,10 +9,16 @@ class Indicator:
         df.dropna(inplace=True)
         return df
 
-    
     @staticmethod
     def bollinger(df,length =30, std=2 ):
         df.ta.bbands(close='Close', length=length, std=std, append=True)
         df.dropna(inplace=True)
         return df
+    
+    @staticmethod
+    def Macd(df, fast =3, slow =10, length=16):
+        df.ta.macd(fast=fast, slow=slow, signal=length, append=True)
+        df.dropna(inplace=True)
+        return df
+
 

@@ -107,17 +107,11 @@ db_client = OandaClient(
 
 # print(datetime.now(timezone.utc))
 
-# Define the NY timezone
-ny_tz = ZoneInfo("America/New_York")
 
-# # # Get current time specifically for NY
-now_ny = datetime.now(ny_tz)
+df=db_client.get_candles("USD_CNH","H4", 40)
 
-week=db_client.get_candles("USD_CNH","W", 4)
-
-completed_weekly = week[week['Complete'] == True]
-last_week = completed_weekly['Date']
-print(last_week)
+df_mac= Indicator.Macd(df)
+print(df_mac[:-1][1:-1])
 
 
 
