@@ -1,4 +1,3 @@
-
 import pandas_ta as ta
 
 class Indicator:
@@ -20,5 +19,3 @@ class Indicator:
         df.ta.macd(fast=fast, slow=slow, signal=length, append=True)
         df.dropna(inplace=True)
         return df
-
-

@@ -40,7 +40,7 @@ def get_seconds_to_next_m15():
     return max((next_run - now).total_seconds() + 5, 1.0)
 
 
-def run_cycle(bots, max_workers, timeout, tms):
+def run_cycle(bots, max_workers, timeout):
     """
     Run every bot once, concurrently. Catches both per-bot exceptions AND the
     cycle-level TimeoutError so a slow Oanda response can't kill the engine.
@@ -76,7 +76,7 @@ def run_cycle(bots, max_workers, timeout, tms):
     return laggards
 
 
-def connect_oanda_with_retry(api_token, account_id, tms):
+def connect_oanda_with_retry(api_token, account_id):
     """
     Don't let an Oanda 503 (maintenance window) crash the bot at boot.
     PM2 was restart-looping you because OandaClient.__init__ raised on 503.
@@ -113,7 +113,7 @@ if __name__ == "__main__":
 
     tms = TelegramNotifier(
         token=os.getenv("TELEGRAM_API_TOKEN"),
-        chat_ids=os.getenv("GROUP_ID"),
+        chat_ids=os.getenv("ID"),
         )
 
     if wipe:
@@ -128,8 +128,7 @@ if __name__ == "__main__":
 
     db_client = connect_oanda_with_retry(
         api_token=os.getenv("API_TOKEN"),
-        account_id=os.getenv("ACCOUNT_ID"),
-        t=tms,
+        account_id=os.getenv("ACCOUNT_ID")
     )
 
  

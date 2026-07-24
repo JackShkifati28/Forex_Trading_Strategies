@@ -5,6 +5,16 @@ import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+# Presentation-only label map. Deliberately NOT imported from
+# strategies.divergence: Core must not depend on strategies, or the layering
+# inverts and you can no longer test the ledger without the strategy stack.
+DIV_LABELS = {
+    "REG_BULL": "Regular Bullish",
+    "HID_BULL": "Hidden Bullish",
+    "REG_BEAR": "Regular Bearish",
+    "HID_BEAR": "Hidden Bearish",
+}
+
 
 class AlertLedger:
     def __init__(self, db_path="Logs/trading_ledger.db"):
@@ -17,23 +27,20 @@ class AlertLedger:
 
         self._lock = threading.Lock()
 
-        # --- LOGGING ---
-        # Use the central logging config from main.py. No print() calls anywhere.
-        # Errors propagate to root + a dedicated error file for forensics.
         self.log = logging.getLogger("Ledger")
 
-        # Dedicated error sink — only ERROR-level records, written to its own file.
         if not any(getattr(h, "_ledger_error_handler", False) for h in self.log.handlers):
             err_handler = logging.FileHandler("Logs/database_errors.log")
             err_handler.setLevel(logging.ERROR)
             err_handler.setFormatter(
                 logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
             )
-            err_handler._ledger_error_handler = True  # marker for dedup
+            err_handler._ledger_error_handler = True
             self.log.addHandler(err_handler)
 
         self._local = threading.local()
         self._bootstrap()
+        self._migrate()
 
     # -------------------------------------------------------------------------
     # CONNECTION MANAGEMENT
@@ -42,19 +49,16 @@ class AlertLedger:
     def _get_connection(self) -> sqlite3.Connection:
         if not hasattr(self._local, "conn") or self._local.conn is None:
             conn = sqlite3.connect(self.db_path, timeout=30.0, check_same_thread=False)
-            # Production tuning. WAL allows concurrent readers; NORMAL is the
-            # standard pairing (only loses uncommitted txn on OS crash, not power).
-            # autocheckpoint keeps the WAL file from growing unbounded.
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute("PRAGMA wal_autocheckpoint=1000")
             conn.execute("PRAGMA foreign_keys=ON")
-            conn.execute("PRAGMA busy_timeout=10000")  # 10s wait if locked
+            conn.execute("PRAGMA busy_timeout=10000")
             self._local.conn = conn
         return self._local.conn
 
     # -------------------------------------------------------------------------
-    # CORE WRITE HELPER
+    # CORE WRITE HELPERS
     # -------------------------------------------------------------------------
 
     def _execute_write(self, query: str, params: tuple = (), raise_on_error: bool = False):
@@ -99,6 +103,8 @@ class AlertLedger:
                     signal TEXT,
                     montly_trend TEXT,
                     weekly_trend TEXT,
+                    divergence_h4 TEXT,
+                    divergence_w TEXT,
                     timestamp TEXT,
                     sent INTEGER DEFAULT 0
                 )
@@ -110,14 +116,39 @@ class AlertLedger:
                     signal TEXT,
                     montly_trend TEXT,
                     weekly_trend TEXT,
+                    divergence_h4 TEXT,
+                    divergence_w TEXT,
                     activated_at TEXT,
                     deactivated_at TEXT,
                     UNIQUE(pair, activated_at)
                 )
             """, ()),
-            # Index for future history queries (cheap to add now)
             ("CREATE INDEX IF NOT EXISTS idx_history_pair ON signal_history(pair)", ()),
         ])
+
+    def _migrate(self):
+        """
+        Adds the divergence columns to an EXISTING database. CREATE TABLE IF
+        NOT EXISTS above is a no-op on a db that already has these tables, so
+        without this an upgraded deployment would keep the old schema and
+        every insert would fail on the missing column.
+        """
+        with self._lock:
+            conn = self._get_connection()
+            for table in ("alerts", "signal_history"):
+                try:
+                    existing = {
+                        row[1] for row in
+                        conn.execute(f"PRAGMA table_info({table})").fetchall()
+                    }
+                    for col in ("divergence_h4", "divergence_w"):
+                        if col not in existing:
+                            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
+                            self.log.info(f"Migration: added {table}.{col}")
+                    conn.commit()
+                except sqlite3.Error as e:
+                    self.log.error(f"Migration failed on {table}: {e}")
+                    raise
 
     # -------------------------------------------------------------------------
     # WRITE OPERATIONS
@@ -129,7 +160,6 @@ class AlertLedger:
             ("DELETE FROM signal_history", ()),
             ("DELETE FROM sqlite_sequence WHERE name='signal_history'", ()),
         ])
-        # VACUUM cannot run inside a transaction
         with self._lock:
             conn = self._get_connection()
             try:
@@ -140,21 +170,36 @@ class AlertLedger:
                 self.log.error(f"SQL Error during VACUUM: {e}")
         self.log.info("Monthly Reset Complete.")
 
-    def update_status(self, pair: str, signal, montly_trend: str, weekly_trend: str, override_time: str = None):
+    def update_status(self, pair: str, signal, montly_trend: str, weekly_trend: str,
+                      divergence_h4: str = None, divergence_w: str = None,
+                      override_time: str = None):
         now_str = override_time or datetime.now(self.tz).strftime("%m-%d-%Y %H:%M:%S")
+
+        # sent resets when the signal changes OR when either divergence field
+        # changes, so a signal that later gains divergence confirmation gets
+        # re-transmitted instead of sitting silently in the table.
         query = """
-            INSERT INTO alerts (pair, signal, montly_trend, weekly_trend, timestamp, sent)
-            VALUES (?, ?, ?, ?, ?, 0)
+            INSERT INTO alerts
+                (pair, signal, montly_trend, weekly_trend,
+                 divergence_h4, divergence_w, timestamp, sent)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0)
             ON CONFLICT(pair) DO UPDATE SET
-                sent = CASE WHEN excluded.signal != alerts.signal THEN 0 ELSE alerts.sent END,
-                signal = excluded.signal,
-                montly_trend = excluded.montly_trend,
-                weekly_trend = excluded.weekly_trend,
-                timestamp = excluded.timestamp
+                sent = CASE
+                    WHEN excluded.signal != alerts.signal
+                      OR IFNULL(excluded.divergence_h4, '') != IFNULL(alerts.divergence_h4, '')
+                      OR IFNULL(excluded.divergence_w,  '') != IFNULL(alerts.divergence_w,  '')
+                    THEN 0 ELSE alerts.sent END,
+                signal        = excluded.signal,
+                montly_trend  = excluded.montly_trend,
+                weekly_trend  = excluded.weekly_trend,
+                divergence_h4 = excluded.divergence_h4,
+                divergence_w  = excluded.divergence_w,
+                timestamp     = excluded.timestamp
         """
         self._execute_write(
             query,
-            (pair, str(signal), montly_trend, weekly_trend, now_str),
+            (pair, str(signal), montly_trend, weekly_trend,
+             divergence_h4, divergence_w, now_str),
             raise_on_error=True,
         )
 
@@ -165,7 +210,8 @@ class AlertLedger:
             conn = self._get_connection()
             try:
                 row = conn.execute(
-                    "SELECT signal, montly_trend, weekly_trend, timestamp FROM alerts WHERE pair = ?",
+                    "SELECT signal, montly_trend, weekly_trend, divergence_h4, "
+                    "divergence_w, timestamp FROM alerts WHERE pair = ?",
                     (pair,),
                 ).fetchone()
 
@@ -173,10 +219,11 @@ class AlertLedger:
                     conn.execute(
                         """
                         INSERT OR IGNORE INTO signal_history
-                            (pair, signal, montly_trend, weekly_trend, activated_at, deactivated_at)
-                        VALUES (?, ?, ?, ?, ?, ?)
+                            (pair, signal, montly_trend, weekly_trend,
+                             divergence_h4, divergence_w, activated_at, deactivated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                         """,
-                        (pair, row[0], row[1], row[2], row[3], now_str),
+                        (pair, row[0], row[1], row[2], row[3], row[4], row[5], now_str),
                     )
                     conn.execute("DELETE FROM alerts WHERE pair = ?", (pair,))
                     conn.commit()
@@ -190,12 +237,6 @@ class AlertLedger:
                 raise
 
     def mark_pairs_as_sent(self, pairs: list[str]):
-        """
-        FIX: Scoped to a specific set of pairs, not 'all unsent'. Eliminates
-        the race where a signal added between get_ledger_with_history() and
-        the previous mark_all_as_sent() got marked as sent without ever being
-        included in any Telegram message.
-        """
         if not pairs:
             return
         with self._lock:
@@ -211,8 +252,6 @@ class AlertLedger:
                 self.log.error(f"SQL Error in mark_pairs_as_sent: {e}")
                 raise
 
-    # Kept for backward compatibility with any caller still using the old name.
-    # If nothing calls it, you can delete it.
     def mark_all_as_sent(self):
         self._execute_write("UPDATE alerts SET sent = 1", raise_on_error=True)
 
@@ -221,16 +260,11 @@ class AlertLedger:
     # -------------------------------------------------------------------------
 
     def get_active_signal(self, pair: str) -> dict | None:
-        """
-        Returns the persisted state for a pair, or None if no active signal.
-        Used by strategies on restart to reconcile in-memory replay with the
-        DB without spuriously resetting the 'sent' flag.
-        """
         with self._lock:
             conn = self._get_connection()
             row = conn.execute(
-                "SELECT signal, montly_trend, weekly_trend, timestamp, sent "
-                "FROM alerts WHERE pair = ?",
+                "SELECT signal, montly_trend, weekly_trend, divergence_h4, "
+                "divergence_w, timestamp, sent FROM alerts WHERE pair = ?",
                 (pair,),
             ).fetchone()
         if not row:
@@ -239,12 +273,13 @@ class AlertLedger:
             "signal": row[0],
             "monthly_trend": row[1],
             "weekly_trend": row[2],
-            "timestamp": row[3],
-            "sent": row[4],
+            "divergence_h4": row[3],
+            "divergence_w": row[4],
+            "timestamp": row[5],
+            "sent": row[6],
         }
 
     def has_updates(self) -> bool:
-        """Single consistent snapshot: counts unsent rows AND computes removed pairs."""
         with self._lock:
             conn = self._get_connection()
             unsent_count = conn.execute(
@@ -258,23 +293,37 @@ class AlertLedger:
 
         return unsent_count > 0 or len(self._removed_pairs) > 0
 
+    # -------------------------------------------------------------------------
+    # RENDERING
+    # -------------------------------------------------------------------------
+
+    @staticmethod
+    def _trend_icon(raw):
+        if raw == "BUY":
+            return "STOCH UP 🟢"
+        if raw == "SHORT":
+            return "STOCH DOWN 🔴"
+        return raw
+
+    @staticmethod
+    def _div_icon(raw):
+        if not raw:
+            return "None"
+        label = DIV_LABELS.get(raw, raw)
+        arrow = "🟢" if raw.endswith("BULL") else "🔴"
+        return f"{label} {arrow}"
+
     def get_ledger_with_history(self) -> tuple[str, list[str]]:
-        """
-        Returns (telegram_message, list_of_pair_names_included).
-        The caller passes that list to mark_pairs_as_sent so we only mark what
-        was actually transmitted.
-        """
         with self._lock:
             conn = self._get_connection()
             active_rows = conn.execute(
-                "SELECT pair, signal, montly_trend, weekly_trend, timestamp, sent "
+                "SELECT pair, signal, montly_trend, weekly_trend, "
+                "divergence_h4, divergence_w, timestamp, sent "
                 "FROM alerts ORDER BY pair ASC"
             ).fetchall()
 
             current_pairs = {row[0] for row in active_rows}
             self._last_ledger = current_pairs
-            # Snapshot removed_pairs INSIDE the lock so a concurrent has_updates()
-            # can't clobber it before we use it.
             removed_pairs = set(self._removed_pairs)
 
         included_pairs = [row[0] for row in active_rows]
@@ -290,27 +339,18 @@ class AlertLedger:
             msg += "_No active signals._\n\n"
         else:
             for i, row in enumerate(active_rows, start=1):
-                pair, signal_raw, monthly_trend_raw, weekly_trend_raw, time_val, sent_status = row
-                signal_clean = str(signal_raw).replace("SignalState.", "")
-
-                direction = (
-                    "STOCH UP 🟢" if monthly_trend_raw == "BUY"
-                    else "STOCH DOWN 🔴" if monthly_trend_raw == "SHORT"
-                    else monthly_trend_raw
-                )
-                direction2 = (
-                    "STOCH UP 🟢" if weekly_trend_raw == "BUY"
-                    else "STOCH DOWN 🔴" if weekly_trend_raw == "SHORT"
-                    else weekly_trend_raw
-                )
+                (pair, signal_raw, monthly_raw, weekly_raw,
+                 div_h4, div_w, time_val, sent_status) = row
 
                 if sent_status == 0:
                     msg += f"🔶 ({i}). *{pair}* Newly Added! \n"
                 else:
                     msg += f"🔷 ({i}). *{pair}*\n"
 
-                msg += f"  ├ Monthly: {direction}\n"
-                msg += f"  ├ Weekly: {direction2}\n"
+                msg += f"  ├ Monthly: {self._trend_icon(monthly_raw)}\n"
+                msg += f"  ├ Weekly: {self._trend_icon(weekly_raw)}\n"
+                msg += f"  ├ Div 4H: {self._div_icon(div_h4)}\n"
+                msg += f"  ├ Div W: {self._div_icon(div_w)}\n"
                 msg += f"  └ Ts: {time_val}\n\n"
 
         msg += "─" * 15 + "\n\n"

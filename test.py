@@ -111,7 +111,7 @@ db_client = OandaClient(
 df=db_client.get_candles("USD_CNH","H4", 40)
 
 df_mac= Indicator.Macd(df)
-print(df_mac[:-1][1:-1])
+print(df_mac[:-1][1:])
 
 
 

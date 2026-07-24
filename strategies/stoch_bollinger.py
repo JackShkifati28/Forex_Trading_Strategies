@@ -1,4 +1,5 @@
 from strategies.base_strategy import BaseStrategy
+from strategies.divergence import Divergence
 from Core.indicator import Indicator
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -9,6 +10,27 @@ class SignalState(Enum):
     SEARCHING= auto()
     SHORT = auto()
     BUY = auto()
+
+
+# --- DIVERGENCE TUNING ---
+# Slower MACD than the 3/10/16 used elsewhere. A 3/10 MACD crosses zero every
+# few candles, which makes the zero line filter meaningless.
+DIV_FAST = 3
+DIV_SLOW = 10
+DIV_SIGNAL = 16
+DIV_MACD_COL = Divergence.macd_column(DIV_FAST, DIV_SLOW, DIV_SIGNAL)
+
+# edge = how many candles at the right hand end cannot hold a pivot. This is
+# the lag, deliberately.
+DIV_EDGE_H4 = 3
+DIV_EDGE_W = 2
+DIV_ATR_MULT = 0.5
+
+# bbands(30) + macd(26,9) burn about 65 candles of warmup before the frame
+# gives a single usable row, and pivots need room for several swings on top.
+H4_COUNT = 300
+WEEKLY_COUNT = 200
+
 
 class Stoch_Bolinger(BaseStrategy):
 
@@ -34,8 +56,16 @@ class Stoch_Bolinger(BaseStrategy):
         self.last_touched_band = None
         self.is_message_sent =False
         self.last_trigger_time = None
-    
-    
+
+        # --- DIVERGENCE CACHE ---
+        # Replaced outright on every recompute, so a stale reading cannot
+        # survive. Nothing to expire by hand.
+        self.div_h4_bull = None
+        self.div_h4_bear = None
+        self.div_w_bull = None
+        self.div_w_bear = None
+
+
     def _format_oanda_time(self, raw_time):
         """Helper to convert Oanda UTC timestamps to clean NY time."""
         try:
@@ -48,12 +78,26 @@ class Stoch_Bolinger(BaseStrategy):
         except:
             return datetime.now(ZoneInfo("America/New_York")).strftime("%m-%d-%Y %H:%M:%S")
 
+    def _current_direction(self):
+        """Map the signal enum onto the BUY/SHORT wording the trends use."""
+        if self.last_signal == SignalState.BUY:
+            return "BUY"
+        if self.last_signal == SignalState.SHORT:
+            return "SHORT"
+        return None
+
+    def _divergence_fields(self):
+        """The two values we hand to the ledger."""
+        direction = self._current_direction()
+        return (Divergence.pick(direction, self.div_h4_bull, self.div_h4_bear),
+                Divergence.pick(direction, self.div_w_bull, self.div_w_bear))
+
     def _Sync(self):
         
         self.log(f"{self.pair} Syncing historical state... Finding the signal.")
 
-        # Getting 150 candles of 4 Hour data 
-        df_sync = self.fetch_candles("H4", 180)
+        # Getting 300 candles of 4 Hour data
+        df_sync = self.fetch_candles("H4", H4_COUNT)
 
         if df_sync is None:
             self.log("Sync failed: Could not fetch H4 candles.")
@@ -70,7 +114,7 @@ class Stoch_Bolinger(BaseStrategy):
         # 2. IMPORTANT: Drop NaNs and fix the index so 0 is the first valid candle
         df = df.dropna().reset_index(drop=True)
     
-        n = len(df) # This will be 150
+        n = len(df)
 
 
         for i in range(n):
@@ -86,7 +130,6 @@ class Stoch_Bolinger(BaseStrategy):
             candle_time_str = self._format_oanda_time(raw_time)
 
             # CASE 1: Price touches the TOP band
-            # if high >= upper:
             if high >=upper:
                 # If our previous landmark was the BOTTOM, we just completed a BUY trip
                 # and now we are ready to look for a SHORT
@@ -104,8 +147,10 @@ class Stoch_Bolinger(BaseStrategy):
         
 
                     if self.cached_monthly_trend =="SHORT":
+                        div_h4, div_w = self._divergence_fields()
                         # ADDED: override_time here is CRITICAL
-                        self.ledger.update_status(self.pair, self.last_signal, self.cached_monthly_trend,self.cached_weekly_trend,override_time=candle_time_str)
+                        self.ledger.update_status(self.pair, self.last_signal, self.cached_monthly_trend,self.cached_weekly_trend,
+                                                  divergence_h4=div_h4, divergence_w=div_w, override_time=candle_time_str)
                 
                 # Update our landmark to Top
                 last_hit_band = "UPPER"
@@ -126,7 +171,9 @@ class Stoch_Bolinger(BaseStrategy):
                     self.last_trigger_time = candle_time_str
 
                     if self.cached_monthly_trend =="BUY":
-                        self.ledger.update_status(self.pair, self.last_signal, self.cached_monthly_trend , self.cached_weekly_trend,override_time=candle_time_str)
+                        div_h4, div_w = self._divergence_fields()
+                        self.ledger.update_status(self.pair, self.last_signal, self.cached_monthly_trend , self.cached_weekly_trend,
+                                                  divergence_h4=div_h4, divergence_w=div_w, override_time=candle_time_str)
                 
                 # Update our landmark to Bottom
                 last_hit_band = "LOWER"
@@ -144,7 +191,7 @@ class Stoch_Bolinger(BaseStrategy):
         self.is_message_sent = True
         
         if self.last_signal == SignalState.SEARCHING:
-            self.log(f"{self.pair} Info: Price has not traveled between both bands in the last 150 candles.")
+            self.log(f"{self.pair} Info: Price has not traveled between both bands in the last {n} candles.")
         else:
             self.log(f"{self.pair} Final Sync Result: {self.last_signal}")
     
@@ -169,7 +216,7 @@ class Stoch_Bolinger(BaseStrategy):
          
          self.log(f"{self.pair} Resetting Weekly Trend ")
 
-         df_weekly = self.fetch_candles("W", 21)
+         df_weekly = self.fetch_candles("W", WEEKLY_COUNT)
 
          if df_weekly is None:
             self.log(f"{self.pair} Network dropped. Skipping this cycle.")
@@ -182,10 +229,19 @@ class Stoch_Bolinger(BaseStrategy):
 
          self.cached_weekly_trend = "BUY" if  k_weekly > d_weekly else "SHORT"
 
+         # Divergence on the same frame. Indicator.Macd appends in place.
+         df_weekly = Indicator.Macd(df_weekly, fast=DIV_FAST, slow=DIV_SLOW, length=DIV_SIGNAL)
+
+         self.div_w_bull, self.div_w_bear, n_peaks, n_valleys = Divergence.find(
+             df_weekly, DIV_MACD_COL, atr_mult=DIV_ATR_MULT, edge=DIV_EDGE_W)
+
+         self.log(f"{self.pair} Weekly Divergence | Bull: {self.div_w_bull} | Bear: {self.div_w_bear} "
+                  f"| Peaks: {n_peaks} | Valleys: {n_valleys}")
+
     def _get_4hour(self):
         self.log(f"{self.pair} Resetting 4-Hour Boundary.")
         
-        df_h4 = self.fetch_candles( "H4", 50)
+        df_h4 = self.fetch_candles("H4", H4_COUNT)
 
         
         if df_h4 is None:
@@ -194,10 +250,17 @@ class Stoch_Bolinger(BaseStrategy):
         
 
         df_h4 = Indicator.bollinger(df_h4)
+        df_h4 = Indicator.Macd(df_h4, fast=DIV_FAST, slow=DIV_SLOW, length=DIV_SIGNAL)
             
             # 4. 4H Trigger Logic
         self.cached_4h_lower = np.round(df_h4['BBL_30_2.0_2.0'].iloc[-1], 4)
         self.cached_4h_upper = np.round(df_h4['BBU_30_2.0_2.0'].iloc[-1], 4)
+
+        self.div_h4_bull, self.div_h4_bear, n_peaks, n_valleys = Divergence.find(
+            df_h4, DIV_MACD_COL, atr_mult=DIV_ATR_MULT, edge=DIV_EDGE_H4)
+
+        self.log(f"{self.pair} 4H Divergence | Bull: {self.div_h4_bull} | Bear: {self.div_h4_bear} "
+                 f"| Peaks: {n_peaks} | Valleys: {n_valleys}")
 
 
     
@@ -221,9 +284,6 @@ class Stoch_Bolinger(BaseStrategy):
         if high >= self.cached_4h_upper:
             
             if self.last_touched_band =="LOWER":
-
-                # if self.last_signal != SignalState.SEARCHING:
-                #         self.ledger.deactivate_signal(self.pair)
             
                 self.last_signal = SignalState.SHORT        
                 self.is_message_sent =False
@@ -237,9 +297,6 @@ class Stoch_Bolinger(BaseStrategy):
         elif low <= self.cached_4h_lower:
 
             if self.last_touched_band =="UPPER":
-                
-                # if self.last_signal != SignalState.SEARCHING:
-                #     self.ledger.deactivate_signal(self.pair)
 
                 self.last_signal = SignalState.BUY
                 self.is_message_sent =False
@@ -251,9 +308,8 @@ class Stoch_Bolinger(BaseStrategy):
         
         
     def run_cycle(self):
+        
         ny_tz = ZoneInfo("America/New_York")
-       
-            # Get current time specifically for NY
         now_ny = datetime.now(ny_tz)
         current_4hour = (now_ny.hour//4)*4
 
@@ -281,6 +337,9 @@ class Stoch_Bolinger(BaseStrategy):
                 self._get_4hour()
                 # Lock the cache so it doesn't fetch again this hour
                 self.last_4h_fetch_hour = current_4hour
+                # A fresh recompute can change the divergence hanging off an
+                # otherwise unchanged signal, so let it republish.
+                self.is_message_sent =False
         
             # INITIAL SYNC (Run only once at startup)
             if self.last_touched_band is None: 
@@ -292,21 +351,22 @@ class Stoch_Bolinger(BaseStrategy):
 
             if not self.is_message_sent:
 
+                div_h4, div_w = self._divergence_fields()
+
                 # 5. The Ping-Pong Execution Logic
                 if self.cached_monthly_trend == "BUY" and self.last_signal == SignalState.BUY:
-                    # Update RAM so we don't buy again until it hits the top band and comes back down
-                    # self.alert("BUY POTENTIAL: Traveled Top-to-Bottom. Price hit Lower Band.")
-                    self.ledger.update_status(self.pair, self.last_signal, self.cached_monthly_trend, self.cached_weekly_trend ,override_time=self.last_trigger_time)
+                    self.ledger.update_status(self.pair, self.last_signal, self.cached_monthly_trend, self.cached_weekly_trend,
+                                              divergence_h4=div_h4, divergence_w=div_w, override_time=self.last_trigger_time)
                     self.is_message_sent =True
-                    self.log(f"Trip Completed: Top -> Bottom. Signal is now BUY.")
+                    self.log(f"Trip Completed: Top -> Bottom. Signal is now BUY. | Div 4H: {div_h4} | Div W: {div_w}")
                    
                 
                     
                 elif self.cached_monthly_trend == "SHORT" and self.last_signal == SignalState.SHORT:
-                    # self.alert("SHORT POTENTIAL: Traveled Bottom-to-Top. Price hit Upper Band.")
-                    self.ledger.update_status(self.pair, self.last_signal, self.cached_monthly_trend,self.cached_weekly_trend ,override_time=self.last_trigger_time)
+                    self.ledger.update_status(self.pair, self.last_signal, self.cached_monthly_trend,self.cached_weekly_trend,
+                                              divergence_h4=div_h4, divergence_w=div_w, override_time=self.last_trigger_time)
                     self.is_message_sent =True
-                    self.log(f"Trip Completed: Bottom -> Top. Signal is now SHORT.")
+                    self.log(f"Trip Completed: Bottom -> Top. Signal is now SHORT. | Div 4H: {div_h4} | Div W: {div_w}")
                 
                 else: 
                      self.ledger.deactivate_signal(self.pair)
@@ -314,8 +374,7 @@ class Stoch_Bolinger(BaseStrategy):
                      self.log(f"Deactivated Signal.")
                 
             else:
-                self.log(f"{self.pair} Monitoring | Monthly Momentum: { self.cached_monthly_trend} | Weekly Momentum: {self.cached_weekly_trend} | Last Signal: {self.last_signal}")
+                self.log(f"{self.pair} Monitoring | Monthly Momentum: { self.cached_monthly_trend} | Weekly Momentum: {self.cached_weekly_trend} | Last Signal: {self.last_signal} | Div 4H: {self.div_h4_bull}/{self.div_h4_bear} | Div W: {self.div_w_bull}/{self.div_w_bear}")
         
         except Exception as e:
             self.log(f"CRITICAL ERROR in run_cycle: {e}")
-
