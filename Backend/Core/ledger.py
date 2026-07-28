@@ -105,6 +105,10 @@ class AlertLedger:
                     weekly_trend TEXT,
                     divergence_h4 TEXT,
                     divergence_w TEXT,
+                    anti_stoch_h4 TEXT,
+                    anti_stoch_w TEXT,
+                    anti_macd_h4 TEXT,
+                    anti_macd_w TEXT,
                     timestamp TEXT,
                     sent INTEGER DEFAULT 0
                 )
@@ -118,6 +122,10 @@ class AlertLedger:
                     weekly_trend TEXT,
                     divergence_h4 TEXT,
                     divergence_w TEXT,
+                    anti_stoch_h4 TEXT,
+                    anti_stoch_w TEXT,
+                    anti_macd_h4 TEXT,
+                    anti_macd_w TEXT,
                     activated_at TEXT,
                     deactivated_at TEXT,
                     UNIQUE(pair, activated_at)
@@ -141,7 +149,9 @@ class AlertLedger:
                         row[1] for row in
                         conn.execute(f"PRAGMA table_info({table})").fetchall()
                     }
-                    for col in ("divergence_h4", "divergence_w"):
+                    for col in ("divergence_h4", "divergence_w",
+                                "anti_stoch_h4", "anti_stoch_w",
+                                "anti_macd_h4", "anti_macd_w"):
                         if col not in existing:
                             conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
                             self.log.info(f"Migration: added {table}.{col}")
@@ -211,7 +221,9 @@ class AlertLedger:
             try:
                 row = conn.execute(
                     "SELECT signal, montly_trend, weekly_trend, divergence_h4, "
-                    "divergence_w, timestamp FROM alerts WHERE pair = ?",
+                    "divergence_w, anti_stoch_h4, anti_stoch_w, "
+                    "anti_macd_h4, anti_macd_w, timestamp "
+                    "FROM alerts WHERE pair = ?",
                     (pair,),
                 ).fetchone()
 
@@ -220,10 +232,13 @@ class AlertLedger:
                         """
                         INSERT OR IGNORE INTO signal_history
                             (pair, signal, montly_trend, weekly_trend,
-                             divergence_h4, divergence_w, activated_at, deactivated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                             divergence_h4, divergence_w,
+                             anti_stoch_h4, anti_stoch_w, anti_macd_h4, anti_macd_w,
+                             activated_at, deactivated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
-                        (pair, row[0], row[1], row[2], row[3], row[4], row[5], now_str),
+                        (pair, row[0], row[1], row[2], row[3], row[4],
+                         row[5], row[6], row[7], row[8], row[9], now_str),
                     )
                     conn.execute("DELETE FROM alerts WHERE pair = ?", (pair,))
                     conn.commit()
@@ -235,6 +250,33 @@ class AlertLedger:
                 except Exception:
                     pass
                 raise
+
+    def update_anti(self, pair: str,
+                    anti_stoch_h4: str = None, anti_stoch_w: str = None,
+                    anti_macd_h4: str = None, anti_macd_w: str = None):
+        """
+        Update the three Anti columns on an EXISTING alerts row.
+
+        Deliberately does NOT insert. The Anti is shown as an extra line on a
+        pair that already has a Bollinger signal; if a pair has no active
+        signal there is no row to decorate, and we do not want the Anti to
+        create phantom pairs in the ledger.
+
+        Also deliberately does NOT touch `sent`. That flag tracks whether the
+        Bollinger signal has been sent to Telegram; the Anti has its own
+        transition-based alerting in the strategy and must not re-trigger the
+        Bollinger notification.
+        """
+        self._execute_write(
+            """
+            UPDATE alerts
+               SET anti_stoch_h4 = ?, anti_stoch_w = ?,
+                   anti_macd_h4 = ?, anti_macd_w = ?
+             WHERE pair = ?
+            """,
+            (anti_stoch_h4, anti_stoch_w, anti_macd_h4, anti_macd_w, pair),
+            raise_on_error=False,
+        )
 
     def mark_pairs_as_sent(self, pairs: list[str]):
         if not pairs:
@@ -264,7 +306,9 @@ class AlertLedger:
             conn = self._get_connection()
             row = conn.execute(
                 "SELECT signal, montly_trend, weekly_trend, divergence_h4, "
-                "divergence_w, timestamp, sent FROM alerts WHERE pair = ?",
+                "divergence_w, anti_stoch_h4, anti_stoch_w, "
+                "anti_macd_h4, anti_macd_w, timestamp, sent "
+                "FROM alerts WHERE pair = ?",
                 (pair,),
             ).fetchone()
         if not row:
@@ -275,8 +319,12 @@ class AlertLedger:
             "weekly_trend": row[2],
             "divergence_h4": row[3],
             "divergence_w": row[4],
-            "timestamp": row[5],
-            "sent": row[6],
+            "anti_stoch_h4": row[5],
+            "anti_stoch_w": row[6],
+            "anti_macd_h4": row[7],
+            "anti_macd_w": row[8],
+            "timestamp": row[9],
+            "sent": row[10],
         }
 
     def has_updates(self) -> bool:
@@ -313,12 +361,27 @@ class AlertLedger:
         arrow = "🟢" if raw.endswith("BULL") else "🔴"
         return f"{label} {arrow}"
 
+    @staticmethod
+    def _anti_dot(raw):
+        """One dot per timeframe. Only lights when both engines agreed."""
+        if raw == "BUY":
+            return "🟢"
+        if raw == "SHORT":
+            return "🔴"
+        return "⚪️"
+
+    def _anti_lines(self, s_h4, s_w, m_h4, m_w):
+        return (f"  ├ Anti-Stoch: 4H {self._anti_dot(s_h4)} W {self._anti_dot(s_w)}\n"
+                f"  ├ Anti-MACD: 4H {self._anti_dot(m_h4)} W {self._anti_dot(m_w)}\n")
+
     def get_ledger_with_history(self) -> tuple[str, list[str]]:
         with self._lock:
             conn = self._get_connection()
             active_rows = conn.execute(
                 "SELECT pair, signal, montly_trend, weekly_trend, "
-                "divergence_h4, divergence_w, timestamp, sent "
+                "divergence_h4, divergence_w, "
+                "anti_stoch_h4, anti_stoch_w, anti_macd_h4, anti_macd_w, "
+                "timestamp, sent "
                 "FROM alerts ORDER BY pair ASC"
             ).fetchall()
 
@@ -340,7 +403,8 @@ class AlertLedger:
         else:
             for i, row in enumerate(active_rows, start=1):
                 (pair, signal_raw, monthly_raw, weekly_raw,
-                 div_h4, div_w, time_val, sent_status) = row
+                 div_h4, div_w, a_s_h4, a_s_w, a_m_h4, a_m_w,
+                 time_val, sent_status) = row
 
                 if sent_status == 0:
                     msg += f"🔶 ({i}). *{pair}* Newly Added! \n"
@@ -349,8 +413,10 @@ class AlertLedger:
 
                 msg += f"  ├ Monthly: {self._trend_icon(monthly_raw)}\n"
                 msg += f"  ├ Weekly: {self._trend_icon(weekly_raw)}\n"
-                msg += f"  ├ Div 4H: {self._div_icon(div_h4)}\n"
-                msg += f"  ├ Div W: {self._div_icon(div_w)}\n"
+                msg += f"  ├ Anti-Dev Stoc W: {self._div_icon(a_s_w)}\n"
+                msg += f"  ├ Anti-Dev Stoc 4H: {self._div_icon(a_s_h4)}\n"
+                msg += f"  ├ Anti-Dev Macd W: {self._div_icon(a_m_w)}\n"
+                msg += f"  ├ Anti-Dev Macd 4H: {self._div_icon(a_m_h4)}\n"
                 msg += f"  └ Ts: {time_val}\n\n"
 
         msg += "─" * 15 + "\n\n"

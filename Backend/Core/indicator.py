@@ -15,7 +15,10 @@ class Indicator:
         return df
     
     @staticmethod
-    def Macd(df, fast =3, slow =10, length=16):
-        df.ta.macd(fast=fast, slow=slow, signal=length, append=True)
+    def Macd(df, fast =3, slow =10, length=16, mamode=None):
+        # mamode=None keeps pandas_ta's default (EMA), so existing callers are
+        # unchanged. Pass mamode="sma" for the true Linda Raschke 3-10.
+        # Column names are identical either way (MACD_3_10_16 etc).
+        df.ta.macd(fast=fast, slow=slow, signal=length, mamode=mamode, append=True)
         df.dropna(inplace=True)
         return df

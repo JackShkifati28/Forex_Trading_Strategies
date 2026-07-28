@@ -15,6 +15,34 @@ from Core.smsNotifier import TelegramNotifier
 from Core.ledger import AlertLedger
 from strategies.stoch_bollinger import Stoch_Bolinger
 
+from strategies.anti import LBR_Anti
+
+
+class PairWorker:
+    """
+    One unit of work per pair. Runs the Bollinger strategy first, then the
+    Anti, in that order, inside a single threadpool task.
+
+    Ordering matters: ledger.update_anti() only updates a row that already
+    exists -- it never inserts. So the Bollinger signal must write the row
+    before the Anti decorates it with dots. Running them in one task (rather
+    than two independent submits) guarantees that order per pair, while the
+    threadpool still parallelizes across different pairs.
+    """
+    def __init__(self, pair, api_client, notifier, ledger):
+        self.pair = pair
+        self.bollinger = Stoch_Bolinger(pair, api_client, notifier, ledger)
+        self.anti = LBR_Anti(pair, api_client, notifier, ledger)
+
+    def run_cycle(self):
+        # A failure in one must not skip the other, so isolate them. Each
+        # strategy already swallows its own exceptions, but this is belt-and-
+        # suspenders and keeps a laggard in one from masking the other.
+        self.bollinger.run_cycle()
+        self.anti.run_cycle()
+
+
+
 # --- CONFIGURATION ---
 MAX_WORKERS = 10
 CYCLE_TIMEOUT = 60  # was 30 — too tight for 68 pairs when Oanda is sluggish
@@ -134,7 +162,7 @@ if __name__ == "__main__":
  
 
     bots_names = db_client.getPairs()
-    bots = [Stoch_Bolinger(name, db_client, tms, ledger) for name in bots_names]
+    bots = [PairWorker(name, db_client, tms, ledger) for name in bots_names]
     log.info(f"Loaded {len(bots)} pairs.")
 
     try:

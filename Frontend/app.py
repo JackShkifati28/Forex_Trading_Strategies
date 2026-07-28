@@ -170,13 +170,16 @@ def ledger():
             "python -c \"from Core.ledger import AlertLedger; AlertLedger()\""
         )
 
+    has_anti = "anti_h4" in cols and "anti_w" in cols
     div_select = ("divergence_h4, divergence_w, " if has_div
                   else "NULL AS divergence_h4, NULL AS divergence_w, ")
+    anti_select = ("anti_h4, anti_w, " if has_anti
+                   else "NULL AS anti_h4, NULL AS anti_w, ")
 
     try:
         active_rows = conn.execute(
             "SELECT pair, signal, montly_trend, weekly_trend, "
-            + div_select + "timestamp FROM alerts"
+            + div_select + anti_select + "timestamp FROM alerts"
         ).fetchall()
     except sqlite3.Error as e:
         return JSONResponse(
@@ -195,6 +198,8 @@ def ledger():
             "weekly": row["weekly_trend"],
             "div_h4": row["divergence_h4"],
             "div_w": row["divergence_w"],
+            "anti_h4": row["anti_h4"],
+            "anti_w": row["anti_w"],
             "timestamp": row["timestamp"],
             "age": humanize(dt, now),
             "age_minutes": age_minutes(dt, now),
@@ -236,6 +241,7 @@ def ledger():
             "weekly": row["weekly_trend"],
             "div_h4": row["divergence_h4"],
             "div_w": row["divergence_w"],
+            "anti_h4": None, "anti_w": None,
             "timestamp": row["deactivated_at"],
             "age": humanize(dt, now),
             "age_minutes": mins,

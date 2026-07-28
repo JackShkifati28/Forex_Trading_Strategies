@@ -77,6 +77,7 @@
       <th data-key="weekly">Weekly</th>
       <th data-key="div_h4">Div 4H</th>
       <th data-key="div_w">Div W</th>
+      <th data-key="anti_h4">Anti-Div</th>
       <th data-key="age_minutes" class="num">Triggered</th>
     </tr>
   </thead>
@@ -86,6 +87,7 @@
 <div class="legend">
   <span><span class="dot up">&#9679;</span> K above D</span>
   <span><span class="dot down">&#9675;</span> K below D</span>
+  <span>Anti-Div dots: 4H / D / W — lit only when both engines agree</span>
   <span>highlighted = seen in the last hour</span>
   <span id="err" class="err"></span>
 </div>
@@ -115,6 +117,18 @@ function divCell(v) {
   if (!v) return '<span class="none">&mdash;</span>';
   const cls = v.endsWith("BULL") ? "buy" : "short";
   return pill(DIV_LABEL[v] || v.toLowerCase(), cls);
+}
+
+function antiDot(v) {
+  if (v === "BUY") return '<span class="dot up">&#9679;</span>';
+  if (v === "SHORT") return '<span class="dot down">&#9679;</span>';
+  return '<span class="none">&#9675;</span>';
+}
+
+function antiCell(r) {
+  // One dot per timeframe. A dot only lights when both engines agreed.
+  return '<span title="H4">' + antiDot(r.anti_h4) + '</span> ' +
+         '<span title="Weekly">' + antiDot(r.anti_w) + '</span>';
 }
 
 function trendCell(v) {
@@ -157,6 +171,7 @@ function render() {
       '<td>' + trendCell(r.weekly) + '</td>' +
       '<td>' + divCell(r.div_h4) + '</td>' +
       '<td>' + divCell(r.div_w) + '</td>' +
+      '<td>' + antiCell(r) + '</td>' +
       '<td class="num">' + r.age + '</td>' +
     '</tr>';
   }).join("");
@@ -164,7 +179,16 @@ function render() {
 
 function load() {
   fetch(API_BASE + "/api/ledger")
-    .then(function (r) { return r.json().then(function (d) { d._status = r.status; return d; }); })
+    .then(function (r) {
+      return r.text().then(function (body) {
+        let d = null;
+        try { d = JSON.parse(body); } catch (e) { d = null; }
+        if (d === null) {
+          throw new Error("HTTP " + r.status + " \u2014 " + body.slice(0, 160));
+        }
+        return d;
+      });
+    })
     .then(function (d) {
       rows = d.rows || [];
       document.getElementById("meta").textContent =
@@ -173,8 +197,11 @@ function load() {
       render();
     })
     .catch(function (e) {
+      const where = API_BASE || window.location.origin;
       document.getElementById("err").textContent =
-        "cannot reach " + (API_BASE || "") + "/api/ledger \u2014 check the backend is up and CORS_ORIGINS includes " + window.location.origin;
+        (e && e.message ? e.message : "no response from " + where) +
+        "  \u2014  try: curl -s " + where + "/api/health";
+      render();
     });
 }
 

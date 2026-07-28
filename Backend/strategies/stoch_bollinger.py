@@ -13,12 +13,24 @@ class SignalState(Enum):
 
 
 # --- DIVERGENCE TUNING ---
-# Slower MACD than the 3/10/16 used elsewhere. A 3/10 MACD crosses zero every
-# few candles, which makes the zero line filter meaningless.
+# Same 3/10/16 as Indicator.Macd defaults, deliberately: these must match the
+# MACD settings on the Oanda charts we compare against, or the numbers we
+# discuss and the numbers we alert on are different numbers.
 DIV_FAST = 3
 DIV_SLOW = 10
 DIV_SIGNAL = 16
 DIV_MACD_COL = Divergence.macd_column(DIV_FAST, DIV_SLOW, DIV_SIGNAL)
+# True = SMA (real Linda Raschke 3-10), False = EMA. Column name is identical
+# either way, so nothing downstream changes. Match the partner's charts here.
+DIV_MACD_SMA = True
+DIV_MACD_MODE = "sma" if DIV_MACD_SMA else None
+
+# The zero line filter exists to stop us comparing a peak that formed in an
+# uptrend against one that formed in a downtrend. A 3/10 MACD changes sign
+# roughly every 6 candles while our pivots sit 9-10 candles apart, so the sign
+# no longer describes the trend and the filter would reject comparisons close
+# to arbitrarily. Turn this back ON if the MACD is ever slowed down.
+DIV_REQUIRE_ZERO_SIDE = False
 
 # edge = how many candles at the right hand end cannot hold a pivot. This is
 # the lag, deliberately.
@@ -230,10 +242,11 @@ class Stoch_Bolinger(BaseStrategy):
          self.cached_weekly_trend = "BUY" if  k_weekly > d_weekly else "SHORT"
 
          # Divergence on the same frame. Indicator.Macd appends in place.
-         df_weekly = Indicator.Macd(df_weekly, fast=DIV_FAST, slow=DIV_SLOW, length=DIV_SIGNAL)
+         df_weekly = Indicator.Macd(df_weekly, fast=DIV_FAST, slow=DIV_SLOW, length=DIV_SIGNAL, mamode=DIV_MACD_MODE)
 
          self.div_w_bull, self.div_w_bear, n_peaks, n_valleys = Divergence.find(
-             df_weekly, DIV_MACD_COL, atr_mult=DIV_ATR_MULT, edge=DIV_EDGE_W)
+             df_weekly, DIV_MACD_COL, atr_mult=DIV_ATR_MULT, edge=DIV_EDGE_W,
+             require_zero_side=DIV_REQUIRE_ZERO_SIDE)
 
          self.log(f"{self.pair} Weekly Divergence | Bull: {self.div_w_bull} | Bear: {self.div_w_bear} "
                   f"| Peaks: {n_peaks} | Valleys: {n_valleys}")
@@ -250,14 +263,15 @@ class Stoch_Bolinger(BaseStrategy):
         
 
         df_h4 = Indicator.bollinger(df_h4)
-        df_h4 = Indicator.Macd(df_h4, fast=DIV_FAST, slow=DIV_SLOW, length=DIV_SIGNAL)
+        df_h4 = Indicator.Macd(df_h4, fast=DIV_FAST, slow=DIV_SLOW, length=DIV_SIGNAL, mamode=DIV_MACD_MODE)
             
             # 4. 4H Trigger Logic
         self.cached_4h_lower = np.round(df_h4['BBL_30_2.0_2.0'].iloc[-1], 4)
         self.cached_4h_upper = np.round(df_h4['BBU_30_2.0_2.0'].iloc[-1], 4)
 
         self.div_h4_bull, self.div_h4_bear, n_peaks, n_valleys = Divergence.find(
-            df_h4, DIV_MACD_COL, atr_mult=DIV_ATR_MULT, edge=DIV_EDGE_H4)
+            df_h4, DIV_MACD_COL, atr_mult=DIV_ATR_MULT, edge=DIV_EDGE_H4,
+            require_zero_side=DIV_REQUIRE_ZERO_SIDE)
 
         self.log(f"{self.pair} 4H Divergence | Bull: {self.div_h4_bull} | Bear: {self.div_h4_bear} "
                  f"| Peaks: {n_peaks} | Valleys: {n_valleys}")
