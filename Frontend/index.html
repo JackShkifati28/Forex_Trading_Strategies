@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Forex ledger</title>
+<style>
+  :root {
+    --bg: #ffffff; --surface: #f7f7f5; --text: #1a1a18; --muted: #6b6b66;
+    --border: #e2e2dd; --up: #1d7a4f; --up-bg: #e6f4ec;
+    --down: #b3352f; --down-bg: #fbebea; --new: #fff8e6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16161a; --surface: #1f1f24; --text: #e8e8e4; --muted: #9a9a94;
+      --border: #33333a; --up: #5dcaa5; --up-bg: #14332a;
+      --down: #f09595; --down-bg: #3a1e1e; --new: #332d18;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px; background: var(--bg); color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { font-size: 18px; font-weight: 500; margin: 0; }
+  .meta { color: var(--muted); font-size: 13px; margin-left: auto; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  input, button {
+    font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--bg); color: var(--text);
+  }
+  button { cursor: pointer; }
+  button.on { background: var(--surface); border-color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    text-align: left; padding: 8px 6px; font-weight: 500; color: var(--muted);
+    border-bottom: 1px solid var(--border); cursor: pointer; white-space: nowrap;
+    user-select: none;
+  }
+  th:hover { color: var(--text); }
+  td { padding: 9px 6px; border-bottom: 1px solid var(--border); }
+  tr.new td { background: var(--new); }
+  tr.gone td { color: var(--muted); }
+  .pill { padding: 2px 8px; border-radius: 6px; font-size: 12px; white-space: nowrap; }
+  .buy { background: var(--up-bg); color: var(--up); }
+  .short { background: var(--down-bg); color: var(--down); }
+  .off { border: 1px solid var(--border); color: var(--muted); }
+  .dot { font-size: 15px; line-height: 1; }
+  .dot.up { color: var(--up); }
+  .dot.down { color: var(--down); }
+  .none { color: var(--muted); }
+  .num { text-align: right; white-space: nowrap; }
+  .legend { margin-top: 12px; font-size: 12px; color: var(--muted); display: flex; gap: 16px; flex-wrap: wrap; }
+  .err { color: var(--down); font-size: 13px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Forex ledger</h1>
+  <span class="meta" id="meta">loading…</span>
+</header>
+
+<div class="controls">
+  <input type="text" id="filter" placeholder="Filter pairs" style="width:150px" />
+  <button id="btn-div">Divergence only</button>
+  <button id="btn-active" class="on">Hide removed</button>
+</div>
+
+<table>
+  <thead>
+    <tr id="head">
+      <th data-key="pair">Pair</th>
+      <th data-key="signal">Signal</th>
+      <th data-key="monthly">Monthly</th>
+      <th data-key="weekly">Weekly</th>
+      <th data-key="div_h4">Div 4H</th>
+      <th data-key="div_w">Div W</th>
+      <th data-key="age_minutes" class="num">Triggered</th>
+    </tr>
+  </thead>
+  <tbody id="body"></tbody>
+</table>
+
+<div class="legend">
+  <span><span class="dot up">&#9679;</span> K above D</span>
+  <span><span class="dot down">&#9675;</span> K below D</span>
+  <span>highlighted = seen in the last hour</span>
+  <span id="err" class="err"></span>
+</div>
+
+<script>
+// Backend origin. Leave "" when this page is served BY the API (same origin).
+// Set it to the backend's URL when the frontend runs on its own port:
+//   const API_BASE = "http://localhost:8000";
+const API_BASE = "";
+
+const DIV_LABEL = {
+  REG_BULL: "regular bull", HID_BULL: "hidden bull",
+  REG_BEAR: "regular bear", HID_BEAR: "hidden bear"
+};
+
+let rows = [];
+let sortKey = "age_minutes";
+let sortAsc = true;
+let divOnly = false;
+let hideRemoved = true;
+
+function pill(text, cls) {
+  return '<span class="pill ' + cls + '">' + text + '</span>';
+}
+
+function divCell(v) {
+  if (!v) return '<span class="none">&mdash;</span>';
+  const cls = v.endsWith("BULL") ? "buy" : "short";
+  return pill(DIV_LABEL[v] || v.toLowerCase(), cls);
+}
+
+function trendCell(v) {
+  if (v === "BUY") return '<span class="dot up">&#9679;</span>';
+  if (v === "SHORT") return '<span class="dot down">&#9675;</span>';
+  return '<span class="none">&mdash;</span>';
+}
+
+function signalCell(r) {
+  if (r.removed) return pill("removed", "off");
+  if (r.signal === "BUY") return pill("BUY", "buy");
+  if (r.signal === "SHORT") return pill("SHORT", "short");
+  return pill(r.signal || "?", "off");
+}
+
+function render() {
+  const term = document.getElementById("filter").value.trim().toUpperCase();
+  let view = rows.filter(function (r) {
+    if (term && r.pair.indexOf(term) === -1) return false;
+    if (divOnly && !r.div_h4 && !r.div_w) return false;
+    if (hideRemoved && r.removed) return false;
+    return true;
+  });
+
+  view.sort(function (a, b) {
+    let x = a[sortKey], y = b[sortKey];
+    if (x === null || x === undefined) x = "";
+    if (y === null || y === undefined) y = "";
+    if (x < y) return sortAsc ? -1 : 1;
+    if (x > y) return sortAsc ? 1 : -1;
+    return a.pair < b.pair ? -1 : 1;
+  });
+
+  document.getElementById("body").innerHTML = view.map(function (r) {
+    const cls = r.removed ? "gone" : (r.age_minutes < 60 ? "new" : "");
+    return '<tr class="' + cls + '">' +
+      '<td><strong>' + r.pair + '</strong></td>' +
+      '<td>' + signalCell(r) + '</td>' +
+      '<td>' + trendCell(r.monthly) + '</td>' +
+      '<td>' + trendCell(r.weekly) + '</td>' +
+      '<td>' + divCell(r.div_h4) + '</td>' +
+      '<td>' + divCell(r.div_w) + '</td>' +
+      '<td class="num">' + r.age + '</td>' +
+    '</tr>';
+  }).join("");
+}
+
+function load() {
+  fetch(API_BASE + "/api/ledger")
+    .then(function (r) { return r.json().then(function (d) { d._status = r.status; return d; }); })
+    .then(function (d) {
+      rows = d.rows || [];
+      document.getElementById("meta").textContent =
+        (d.active_count || 0) + " active \u00b7 updated " + (d.generated_at || "\u2014");
+      document.getElementById("err").textContent = d.error || d.warning || "";
+      render();
+    })
+    .catch(function (e) {
+      document.getElementById("err").textContent =
+        "cannot reach " + (API_BASE || "") + "/api/ledger \u2014 check the backend is up and CORS_ORIGINS includes " + window.location.origin;
+    });
+}
+
+document.getElementById("head").addEventListener("click", function (e) {
+  const th = e.target.closest("th");
+  if (!th) return;
+  const key = th.dataset.key;
+  if (key === sortKey) { sortAsc = !sortAsc; } else { sortKey = key; sortAsc = true; }
+  render();
+});
+document.getElementById("filter").addEventListener("input", render);
+document.getElementById("btn-div").addEventListener("click", function () {
+  divOnly = !divOnly; this.classList.toggle("on", divOnly); render();
+});
+document.getElementById("btn-active").addEventListener("click", function () {
+  hideRemoved = !hideRemoved; this.classList.toggle("on", hideRemoved); render();
+});
+
+load();
+setInterval(load, 30000);
+</script>
+</body>
+</html>
