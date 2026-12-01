@@ -1,10 +1,12 @@
 
-import pandas_ta as ta
+# pandas_ta is imported lazily: only the legacy Stoch-Bollinger strategy needs it,
+# and it is hard to install on newer Python versions.
 
 class Indicator:
 
     @staticmethod
     def stocastic(df, length = 14, d =3, k= 3):
+        import pandas_ta  # noqa: F401  (registers df.ta)
         df.ta.stoch(high=df['High'], low=df['Low'], close=df['Close'], k=length, d=d, smooth_k =k, append=True)
         df.dropna(inplace=True)
         return df
@@ -12,6 +14,7 @@ class Indicator:
     
     @staticmethod
     def bollinger(df,length =30, std=2 ):
+        import pandas_ta  # noqa: F401  (registers df.ta)
         df.ta.bbands(close='Close', length=length, std=std, append=True)
         df.dropna(inplace=True)
         return df

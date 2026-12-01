@@ -1,0 +1,16 @@
+[Unit]
+Description=Forex BB/EMA Retrace signal engine
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=forex
+WorkingDirectory=/opt/forex
+ExecStart=/opt/forex/.venv/bin/python -u main.py
+Restart=always
+RestartSec=10
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
