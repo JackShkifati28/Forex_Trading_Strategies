@@ -157,13 +157,20 @@ from zoneinfo import ZoneInfo
 
 from Core.oanda_client import OandaClient
 from Core.smsNotifier import TelegramNotifier
-from Core.ledger import AlertLedger
-from strategies.stoch_bollinger import Stoch_Bolinger
+from Core.retrace_ledger import RetraceLedger
+from strategies.bb_ema_retrace import BBEmaRetrace
 
 # --- CONFIGURATION ---
 MAX_WORKERS = 10
 CYCLE_TIMEOUT = 60  # was 30 — too tight for 68 pairs when Oanda is sluggish
 BOOT_RETRY_MAX_BACKOFF = 300  # cap retry backoff at 5 min
+
+# One Telegram channel + one ledger DB per timeframe.
+# Oanda granularity -> (channel title, ledger db path, env var with the Telegram chat id)
+CHANNELS = {
+    "D":  ("Daily Retrace", "Logs/retrace_daily.db", "GROUP_ID_DAILY"),
+    "H4": ("4H Retrace",    "Logs/retrace_4h.db",    "GROUP_ID_4H"),
+}
 
 # --- LOGGING ---
 # Configure ONCE here. Do NOT call logging.basicConfig or addHandler anywhere else
@@ -250,11 +257,15 @@ if __name__ == "__main__":
             except Exception as e:
                 log.warning(f"Could not clear {log_path}: {e}")
 
-    ledger = AlertLedger()
+    ledgers = {
+        tf: RetraceLedger(db_path=db_path, title=title)
+        for tf, (title, db_path, _) in CHANNELS.items()
+    }
 
     if wipe:
         log.warning("'--wipe' flag detected. Purging all database records...")
-        ledger.clear_monthly_data()
+        for ledger in ledgers.values():
+            ledger.clear_monthly_data()
         log.info("Database cleared. Starting fresh.")
     else:
         log.info("Booting with existing database records intact.")
@@ -264,14 +275,23 @@ if __name__ == "__main__":
         account_id=os.getenv("ACCOUNT_ID"),
     )
 
-    tms = TelegramNotifier(
-        token=os.getenv("TELEGRAM_API_TOKEN"),
-        chat_ids=os.getenv("GROUP_ID"),
-    )
+    notifiers = {}
+    for tf, (title, _, env_var) in CHANNELS.items():
+        chat_id = os.getenv(env_var)
+        if not chat_id:
+            log.warning(f"{env_var} not set — '{title}' falls back to GROUP_ID.")
+            chat_id = os.getenv("GROUP_ID")
+        notifiers[tf] = TelegramNotifier(
+            token=os.getenv("TELEGRAM_API_TOKEN"), chat_ids=chat_id, title=title
+        )
 
     bots_names = db_client.getPairs()
-    bots = [Stoch_Bolinger(name, db_client, tms, ledger) for name in bots_names]
-    log.info(f"Loaded {len(bots)} pairs.")
+    bots = [
+        BBEmaRetrace(name, db_client, notifiers[tf], ledgers[tf], timeframe=tf)
+        for tf in CHANNELS
+        for name in bots_names
+    ]
+    log.info(f"Loaded {len(bots_names)} pairs x {len(CHANNELS)} timeframes = {len(bots)} bots.")
 
     try:
         while True:
@@ -285,17 +305,18 @@ if __name__ == "__main__":
             ok = len(bots) - len(laggards)
             log.info(f"Cycle finished in {elapsed:.2f}s — {ok}/{len(bots)} succeeded")
 
-            log.info("[Dispatcher] Checking ledger for updates...")
-            if ledger.has_updates():
-                log.info("[Dispatcher] Update detected — sending unified ledger.")
-                try:
-                    message, sent_pairs = ledger.get_ledger_with_history()
-                    tms.send_alert(message)
-                    ledger.mark_pairs_as_sent(sent_pairs)
-                except Exception as e:
-                    log.error(f"[Dispatcher] Failed to send Telegram update: {e}")
-            else:
-                log.info("[Dispatcher] No new updates.")
+            for tf, ledger in ledgers.items():
+                title = CHANNELS[tf][0]
+                if ledger.has_updates():
+                    log.info(f"[Dispatcher] {title}: update detected — sending ledger.")
+                    try:
+                        message, sent_pairs = ledger.get_ledger_with_history()
+                        notifiers[tf].send_alert(message)
+                        ledger.mark_pairs_as_sent(sent_pairs)
+                    except Exception as e:
+                        log.error(f"[Dispatcher] {title}: failed to send Telegram update: {e}")
+                else:
+                    log.info(f"[Dispatcher] {title}: no new updates.")
 
             sleep_seconds = get_seconds_to_next_m15()
             log.info(f"Sleeping {sleep_seconds / 60:.2f} min until next candle...")

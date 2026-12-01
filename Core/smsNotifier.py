@@ -4,13 +4,14 @@ from email.message import EmailMessage
 import requests
 
 class TelegramNotifier:
-    def __init__(self, token, chat_ids):
+    def __init__(self, token, chat_ids, title="Forex Alert"):
         """
         :param token: Bot token from @BotFather
         :param chat_ids: List of IDs, e.g. ["12345", "67890"]
         """
         self.token = token
         self.chat_ids = chat_ids
+        self.title = title
         self._test_connection()
 
     def _test_connection(self):
@@ -45,9 +46,9 @@ class TelegramNotifier:
             for i, chunk in enumerate(chunks):
                 # Add a Part 1/2 header ONLY if it actually got split up
                 if len(chunks) > 1:
-                    text_to_send = f"🔔 *Forex Alert (Part {i+1}/{len(chunks)})*\n\n{chunk}"
+                    text_to_send = f"🔔 *{self.title} (Part {i+1}/{len(chunks)})*\n\n{chunk}"
                 else:
-                    text_to_send = f"🔔 *Forex Alert*\n\n{chunk}"
+                    text_to_send = f"🔔 *{self.title}*\n\n{chunk}"
                 
                 payload = {
                     "chat_id": self.chat_ids, 

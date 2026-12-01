@@ -63,10 +63,20 @@ ACCOUNT_ID=your_oanda_account_id
 
 # Telegram Broadcasting Setup
 TELEGRAM_API_TOKEN=your_telegram_bot_token
-GROUP_ID=your_telegram_chat_id
+GROUP_ID=your_telegram_chat_id            # fallback if the two below are missing
+GROUP_ID_DAILY=your_daily_retrace_chat_id
+GROUP_ID_4H=your_4h_retrace_chat_id
 ```
 
-## Strategy: Stochastic Bollinger Ping-Pong
+## Strategy: Bollinger / EMA Retrace (active)
+Chart: Bollinger Bands (30, 2) + 20 EMA. Runs on the **Daily** and **4-Hour** timeframes, each posting to its own Telegram group ("Daily Retrace" / "4H Retrace") with its own ledger DB.
+
+* **SELL:** a candle's wick touches the upper band, then a later (or the same) candle **closes below the 20 EMA**.
+* **BUY:** a candle's wick touches the lower band, then a candle **closes above the 20 EMA**.
+* A signal stays active until price touches the **opposite** band, then it is removed from the ledger.
+* Only completed candles are evaluated. Code: `strategies/bb_ema_retrace.py`.
+
+## Strategy: Stochastic Bollinger Ping-Pong (retired)
 This engine currently runs a custom state-machine strategy designed to filter out market noise during heavy trends. 
 
 **1. The Macro Filter:** The engine monitors the Monthly timeframe for macro momentum direction.
