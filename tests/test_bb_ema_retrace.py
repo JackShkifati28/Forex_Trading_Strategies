@@ -4,7 +4,8 @@ import pandas as pd
 import pytest
 
 from Core.retrace_ledger import RetraceLedger
-from strategies.bb_ema_retrace import BBEmaRetrace, evaluate
+from Core.indicator import Indicator
+from strategies.bb_ema_retrace import BBEmaRetrace, evaluate, monthly_direction
 
 BASE = datetime(2026, 7, 15, 12, 0)
 
@@ -131,12 +132,61 @@ def test_ledger_resend_only_on_new_signal(tmp_path):
 # Strategy <-> ledger wiring
 # ---------------------------------------------------------------------------
 
+def make_monthly(closes, complete_last=False):
+    """Monthly candles from a list of closes (range +-1 around each close)."""
+    rows = []
+    for i, c in enumerate(closes):
+        rows.append({
+            "Date": f"{2020 + i // 12}-{i % 12 + 1:02d}-01T00:00:00.000000000Z",
+            "Open": c, "High": c + 1, "Low": c - 1, "Close": c,
+            "Volume": 100, "Complete": True,
+        })
+    if rows:
+        rows[-1]["Complete"] = complete_last
+    return pd.DataFrame(rows)
+
+
+MONTHLY_UP = make_monthly([100 + i for i in range(40)] + [999])     # last (open) candle ignored
+MONTHLY_DOWN = make_monthly([200 - i for i in range(40)] + [0])
+MONTHLY_TURNS_DOWN = make_monthly([100 + i for i in range(36)] + [120, 110, 100, 90])
+MONTHLY_TURNS_UP = make_monthly(
+    [100 + i for i in range(26)] + [110 - 5 * i for i in range(8)] + [75 + 8 * i for i in range(6)] + [0]
+)
+
+
+def wire(api, tf_candles, monthly):
+    """Route get_candles by granularity: 'M' -> monthly, anything else -> tf_candles."""
+    holder = {"tf": tf_candles, "M": monthly}
+    api.get_candles.side_effect = lambda pair, tf, count: holder["M" if tf == "M" else "tf"]
+    return holder
+
+
+def test_stochastic_matches_hand_calculation():
+    df = pd.DataFrame({
+        "High":  [10, 12, 11, 13, 14],
+        "Low":   [8, 9, 9, 10, 11],
+        "Close": [9, 11, 10, 12, 13],
+    })
+    out = Indicator.stochastic_kd(df, length=3, smooth_k=2, d=2)
+    # raw %K: idx2 = (10-8)/(12-8)=50, idx3 = (12-9)/(13-9)=75, idx4 = (13-9)/(14-9)=80
+    assert out["STOCH_K"].iloc[3] == pytest.approx(62.5)
+    assert out["STOCH_K"].iloc[4] == pytest.approx(77.5)
+    assert out["STOCH_D"].iloc[4] == pytest.approx(70.0)
+
+
+def test_monthly_direction():
+    assert monthly_direction(MONTHLY_UP) is None  # flat uptrend: %K == %D == 100-ish
+    assert monthly_direction(MONTHLY_TURNS_DOWN) == "SELL"
+    assert monthly_direction(MONTHLY_TURNS_UP) == "BUY"
+    assert monthly_direction(make_monthly([100, 101, 102])) is None  # not enough history
+
+
 def test_strategy_writes_and_removes_signals(tmp_path, mocker):
     ledger = RetraceLedger(db_path=str(tmp_path / "r.db"), title="Daily Retrace")
     api = mocker.MagicMock()
     bot = BBEmaRetrace("EUR_USD", api, mocker.MagicMock(), ledger, timeframe="D")
+    h = wire(api, make_candles([TOUCH_UPPER, q(1.0005)]), MONTHLY_TURNS_DOWN)
 
-    api.get_candles.return_value = make_candles([TOUCH_UPPER, q(1.0005)])
     bot.run_cycle()
     stored = ledger.get_active_signal("EUR_USD")
     assert stored and stored["signal"] == "SELL"
@@ -146,6 +196,48 @@ def test_strategy_writes_and_removes_signals(tmp_path, mocker):
     bot.run_cycle()
     assert api.get_candles.call_count == 1  # only the cheap probe
 
-    api.get_candles.return_value = make_candles([TOUCH_UPPER, q(1.0005), DEEP_LOWER])
+    h["tf"] = make_candles([TOUCH_UPPER, q(1.0005), DEEP_LOWER])
     bot.run_cycle()
     assert ledger.get_active_signal("EUR_USD") is None
+
+
+def test_signal_held_back_when_monthly_disagrees(tmp_path, mocker):
+    ledger = RetraceLedger(db_path=str(tmp_path / "r.db"), title="4H Retrace")
+    api = mocker.MagicMock()
+    bot = BBEmaRetrace("EUR_USD", api, mocker.MagicMock(), ledger, timeframe="H4")
+    wire(api, make_candles([TOUCH_UPPER, q(1.0005)]), MONTHLY_TURNS_UP)  # EMA says SELL, monthly BUY
+
+    bot.run_cycle()
+    assert bot.state.active is not None and bot.state.active.signal == "SELL"
+    assert ledger.get_active_signal("EUR_USD") is None
+    assert not ledger.has_updates()
+
+
+def test_signal_removed_when_monthly_turns_against_it(tmp_path, mocker):
+    ledger = RetraceLedger(db_path=str(tmp_path / "r.db"), title="4H Retrace")
+    api = mocker.MagicMock()
+    bot = BBEmaRetrace("EUR_USD", api, mocker.MagicMock(), ledger, timeframe="H4")
+    h = wire(api, make_candles([TOUCH_LOWER, q(1.0015)]), MONTHLY_TURNS_UP)  # BUY + monthly BUY
+
+    bot.run_cycle()
+    assert ledger.get_active_signal("EUR_USD")["signal"] == "BUY"
+
+    # New candle closes, EMA BUY still valid, but monthly is now SELL -> removed
+    h["tf"] = make_candles([TOUCH_LOWER, q(1.0015), q(1.0012)])
+    h["M"] = MONTHLY_TURNS_DOWN
+    bot.run_cycle()
+    assert bot.state.active is not None and bot.state.active.signal == "BUY"
+    assert ledger.get_active_signal("EUR_USD") is None
+
+
+def test_monthly_fetch_failure_retries_next_cycle(tmp_path, mocker):
+    ledger = RetraceLedger(db_path=str(tmp_path / "r.db"), title="4H Retrace")
+    api = mocker.MagicMock()
+    bot = BBEmaRetrace("EUR_USD", api, mocker.MagicMock(), ledger, timeframe="H4")
+    h = wire(api, make_candles([TOUCH_UPPER, q(1.0005)]), None)
+
+    bot.run_cycle()
+    assert bot.last_processed_candle is None
+    h["M"] = MONTHLY_TURNS_DOWN
+    bot.run_cycle()
+    assert ledger.get_active_signal("EUR_USD")["signal"] == "SELL"

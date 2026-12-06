@@ -74,6 +74,7 @@ Chart: Bollinger Bands (30, 2) + 20 EMA. Runs on the **Daily** and **4-Hour** ti
 * **SELL:** a candle's wick touches the upper band, then a later (or the same) candle **closes below the 20 EMA**.
 * **BUY:** a candle's wick touches the lower band, then a candle **closes above the 20 EMA**.
 * A signal stays active until price touches the **opposite** band, then it is removed from the ledger.
+* **Monthly filter:** a signal only goes to the ledger when the monthly Stochastic (7, 10, 3) on the last closed monthly candle agrees: %K above %D for BUY, %K below %D for SELL. If the monthly turns against an active signal, the signal is removed.
 * Only completed candles are evaluated. Code: `strategies/bb_ema_retrace.py`.
 
 ## Strategy: Stochastic Bollinger Ping-Pong (retired)
