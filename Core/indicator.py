@@ -20,6 +20,22 @@ class Indicator:
         return df
 
     @staticmethod
+    def stochastic_kd(df, length=7, smooth_k=10, d=3):
+        """
+        Slow stochastic in plain pandas (same maths as TradingView "Stoch" and
+        pandas_ta.stoch): raw %K over `length` candles, smoothed by an SMA of
+        `smooth_k`, then %D = SMA(`d`) of %K. Adds STOCH_K / STOCH_D columns.
+        Warm-up rows are NaN; nothing is dropped.
+        """
+        df = df.copy()
+        lowest = df['Low'].rolling(length).min()
+        highest = df['High'].rolling(length).max()
+        raw_k = 100 * (df['Close'] - lowest) / (highest - lowest)
+        df['STOCH_K'] = raw_k.rolling(smooth_k).mean()
+        df['STOCH_D'] = df['STOCH_K'].rolling(d).mean()
+        return df
+
+    @staticmethod
     def bollinger_ema(df, bb_length=30, bb_std=2, ema_length=20):
         """
         Adds BB_UPPER / BB_MID / BB_LOWER (SMA basis, population std — same as
