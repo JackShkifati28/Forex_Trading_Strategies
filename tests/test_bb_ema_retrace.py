@@ -128,6 +128,21 @@ def test_ledger_resend_only_on_new_signal(tmp_path):
     assert "❌ *EUR_USD*" in msg
 
 
+def test_removal_right_after_restart_is_broadcast(tmp_path):
+    db = str(tmp_path / "r.db")
+    ledger = RetraceLedger(db_path=db, title="Daily Retrace")
+    ledger.update_status("EUR_USD", "SELL", "t1", "t2", 1.1)
+    _, sent = ledger.get_ledger_with_history()
+    ledger.mark_pairs_as_sent(sent)
+
+    # Restart: fresh ledger object on the same DB, then the signal is removed
+    restarted = RetraceLedger(db_path=db, title="Daily Retrace")
+    restarted.deactivate_signal("EUR_USD")
+    assert restarted.has_updates()
+    msg, _ = restarted.get_ledger_with_history()
+    assert "❌ *EUR_USD*" in msg
+
+
 # ---------------------------------------------------------------------------
 # Strategy <-> ledger wiring
 # ---------------------------------------------------------------------------

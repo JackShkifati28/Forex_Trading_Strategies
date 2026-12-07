@@ -35,6 +35,23 @@ class AlertLedger:
 
         self._local = threading.local()
         self._bootstrap()
+        self._seed_last_ledger()
+
+    def _seed_last_ledger(self):
+        """
+        Start from the pairs already in the DB, not an empty set. Otherwise a
+        signal removed in the first cycle after a restart is never reported:
+        has_updates() computes removed = last_ledger - current, which is empty
+        when last_ledger is empty.
+        """
+        try:
+            with self._lock:
+                conn = self._get_connection()
+                self._last_ledger = {
+                    row[0] for row in conn.execute("SELECT pair FROM alerts").fetchall()
+                }
+        except sqlite3.Error as e:
+            self.log.error(f"Could not seed last ledger from DB: {e}")
 
     # -------------------------------------------------------------------------
     # CONNECTION MANAGEMENT
