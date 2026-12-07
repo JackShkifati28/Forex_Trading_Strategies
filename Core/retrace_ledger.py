@@ -175,9 +175,9 @@ class RetraceLedger(AlertLedger):
                 tag = "🔶" if sent == 0 else "🔷"
                 new = " Newly Added!" if sent == 0 else ""
                 msg += f"{tag} ({i}). *{pair}*{new}\n"
+                msg += f"  ├ Signal: {arrow}\n"
                 if monthly in MONTHLY_LABELS:
                     msg += f"  ├ Monthly Direction: {MONTHLY_LABELS[monthly]}\n"
-                msg += f"  ├ Signal: {arrow}\n"
                 msg += f"  ├ Band touch: {touch_time}\n"
                 msg += f"  ├ EMA close: {signal_time}\n"
                 msg += f"  └ Close: {price}\n\n"
