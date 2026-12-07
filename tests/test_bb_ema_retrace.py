@@ -128,6 +128,32 @@ def test_ledger_resend_only_on_new_signal(tmp_path):
     assert "❌ *EUR_USD*" in msg
 
 
+def test_ledger_shows_monthly_stochastic(tmp_path):
+    ledger = RetraceLedger(db_path=str(tmp_path / "r.db"), title="Daily Retrace")
+    ledger.update_status("EUR_USD", "BUY", "t1", "t2", 1.1, monthly_k=62.14, monthly_d=55.27)
+    msg, _ = ledger.get_ledger_with_history()
+    assert "Monthly Stoch: %K 62.1 / %D 55.3" in msg
+
+
+def test_old_db_gets_monthly_columns(tmp_path):
+    import sqlite3
+    db = str(tmp_path / "old.db")
+    conn = sqlite3.connect(db)
+    conn.execute("""CREATE TABLE alerts (pair TEXT PRIMARY KEY, signal TEXT, touch_time TEXT,
+                    signal_time TEXT, price REAL, sent INTEGER DEFAULT 0)""")
+    conn.execute("INSERT INTO alerts VALUES ('EUR_USD','SELL','t1','t2',1.1,1)")
+    conn.commit()
+    conn.close()
+
+    ledger = RetraceLedger(db_path=db, title="Daily Retrace")
+    msg, _ = ledger.get_ledger_with_history()  # old row without values still renders
+    assert "EUR_USD" in msg and "Monthly Stoch" not in msg
+    ledger.update_status("EUR_USD", "SELL", "t1", "t2", 1.1, monthly_k=30.0, monthly_d=40.0)
+    assert not ledger.has_updates()  # refreshed values alone don't re-alert
+    msg, _ = ledger.get_ledger_with_history()
+    assert "%K 30.0 / %D 40.0" in msg
+
+
 def test_removal_right_after_restart_is_broadcast(tmp_path):
     db = str(tmp_path / "r.db")
     ledger = RetraceLedger(db_path=db, title="Daily Retrace")
@@ -205,6 +231,8 @@ def test_strategy_writes_and_removes_signals(tmp_path, mocker):
     bot.run_cycle()
     stored = ledger.get_active_signal("EUR_USD")
     assert stored and stored["signal"] == "SELL"
+    msg, _ = ledger.get_ledger_with_history()
+    assert "Monthly Stoch: %K" in msg
 
     # Same last candle -> no re-evaluation
     api.get_candles.reset_mock()
