@@ -109,23 +109,35 @@ def evaluate(df: pd.DataFrame) -> RetraceState:
     return st
 
 
-def monthly_direction(df: pd.DataFrame) -> Optional[str]:
-    """
-    "BUY" if %K > %D on the last closed monthly candle, "SELL" if %K < %D,
-    None if there is not enough history or %K == %D.
-    """
+def monthly_stoch(df: pd.DataFrame) -> Optional[tuple]:
+    """(%K, %D) on the last closed monthly candle, or None without enough history."""
     if "Complete" in df.columns:
         df = df[df["Complete"]]
     df = Indicator.stochastic_kd(df, STOCH_LENGTH, STOCH_SMOOTH_K, STOCH_D)
     df = df.dropna(subset=["STOCH_K", "STOCH_D"])
     if df.empty:
         return None
-    k, d = df["STOCH_K"].iloc[-1], df["STOCH_D"].iloc[-1]
+    return float(df["STOCH_K"].iloc[-1]), float(df["STOCH_D"].iloc[-1])
+
+
+def direction_from_stoch(kd: Optional[tuple]) -> Optional[str]:
+    """%K > %D -> "BUY", %K < %D -> "SELL", otherwise None."""
+    if kd is None:
+        return None
+    k, d = kd
     if k > d:
         return "BUY"
     if k < d:
         return "SELL"
     return None
+
+
+def monthly_direction(df: pd.DataFrame) -> Optional[str]:
+    """
+    "BUY" if %K > %D on the last closed monthly candle, "SELL" if %K < %D,
+    None if there is not enough history or %K == %D.
+    """
+    return direction_from_stoch(monthly_stoch(df))
 
 
 class BBEmaRetrace(BaseStrategy):
@@ -136,6 +148,7 @@ class BBEmaRetrace(BaseStrategy):
         self.last_processed_candle = None
         self.state = RetraceState()
         self.monthly_trend: Optional[str] = None
+        self.monthly_kd: Optional[tuple] = None
 
     def _filtered_active(self) -> Optional[ActiveSignal]:
         """The EMA signal, but only if the monthly stochastic agrees with it."""
@@ -175,7 +188,8 @@ class BBEmaRetrace(BaseStrategy):
 
         if active is not None:
             self.ledger.update_status(
-                self.pair, active.signal, active.touch_time, active.signal_time, active.price
+                self.pair, active.signal, active.touch_time, active.signal_time, active.price,
+                monthly_trend=self.monthly_trend,
             )
             if not stored or stored["signal_time"] != active.signal_time:
                 self.log(f"[{self.timeframe}] New {active.signal} signal at {active.signal_time}")
@@ -205,7 +219,8 @@ class BBEmaRetrace(BaseStrategy):
                 self.log(f"[{self.timeframe}] No monthly data this cycle; will retry.")
                 return
 
-            self.monthly_trend = monthly_direction(df_m)
+            self.monthly_kd = monthly_stoch(df_m)
+            self.monthly_trend = direction_from_stoch(self.monthly_kd)
             self.state = evaluate(df)
             self._sync_ledger()
             self.last_processed_candle = latest
