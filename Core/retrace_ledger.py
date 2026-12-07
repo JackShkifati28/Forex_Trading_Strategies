@@ -4,6 +4,9 @@ from datetime import datetime
 from Core.ledger import AlertLedger
 
 
+MONTHLY_LABELS = {"BUY": "STOCH UP 📈", "SELL": "STOCH DOWN 📉"}
+
+
 class RetraceLedger(AlertLedger):
     """
     Ledger for the Bollinger/EMA retrace strategy.
@@ -52,9 +55,8 @@ class RetraceLedger(AlertLedger):
         with self._lock:
             conn = self._get_connection()
             cols = {row[1] for row in conn.execute("PRAGMA table_info(alerts)").fetchall()}
-            for col in ("monthly_k", "monthly_d"):
-                if col not in cols:
-                    conn.execute(f"ALTER TABLE alerts ADD COLUMN {col} REAL")
+            if "monthly_trend" not in cols:
+                conn.execute("ALTER TABLE alerts ADD COLUMN monthly_trend TEXT")
             conn.commit()
 
     # -------------------------------------------------------------------------
@@ -63,18 +65,17 @@ class RetraceLedger(AlertLedger):
 
     def update_status(
         self, pair: str, signal: str, touch_time: str, signal_time: str, price: float,
-        monthly_k: float = None, monthly_d: float = None,
+        monthly_trend: str = None,
     ):
         """
         Upsert the active signal for a pair. The row is only re-flagged as
         unsent when the signal is genuinely new (different direction or a
         different trigger candle) — re-asserting the same signal after a
-        restart does not re-alert Telegram. Monthly %K/%D are refreshed every
-        time but never trigger a resend on their own.
+        restart does not re-alert Telegram.
         """
         query = """
-            INSERT INTO alerts (pair, signal, touch_time, signal_time, price, monthly_k, monthly_d, sent)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+            INSERT INTO alerts (pair, signal, touch_time, signal_time, price, monthly_trend, sent)
+            VALUES (?, ?, ?, ?, ?, ?, 0)
             ON CONFLICT(pair) DO UPDATE SET
                 sent = CASE
                     WHEN excluded.signal != alerts.signal
@@ -84,12 +85,11 @@ class RetraceLedger(AlertLedger):
                 touch_time = excluded.touch_time,
                 signal_time = excluded.signal_time,
                 price = excluded.price,
-                monthly_k = excluded.monthly_k,
-                monthly_d = excluded.monthly_d
+                monthly_trend = excluded.monthly_trend
         """
         self._execute_write(
             query,
-            (pair, signal, touch_time, signal_time, price, monthly_k, monthly_d),
+            (pair, signal, touch_time, signal_time, price, monthly_trend),
             raise_on_error=True,
         )
 
@@ -153,7 +153,7 @@ class RetraceLedger(AlertLedger):
         with self._lock:
             conn = self._get_connection()
             active_rows = conn.execute(
-                "SELECT pair, signal, touch_time, signal_time, price, sent, monthly_k, monthly_d "
+                "SELECT pair, signal, touch_time, signal_time, price, sent, monthly_trend "
                 "FROM alerts ORDER BY pair ASC"
             ).fetchall()
             self._last_ledger = {row[0] for row in active_rows}
@@ -170,15 +170,16 @@ class RetraceLedger(AlertLedger):
         if not active_rows:
             msg += "_No active signals._\n\n"
         else:
-            for i, (pair, signal, touch_time, signal_time, price, sent, mk, md) in enumerate(active_rows, start=1):
+            for i, (pair, signal, touch_time, signal_time, price, sent, monthly) in enumerate(active_rows, start=1):
                 arrow = "BUY 🟢" if signal == "BUY" else "SELL 🔴"
                 tag = "🔶" if sent == 0 else "🔷"
                 new = " Newly Added!" if sent == 0 else ""
-                msg += f"{tag} ({i}). *{pair}* — {arrow}{new}\n"
+                msg += f"{tag} ({i}). *{pair}*{new}\n"
+                if monthly in MONTHLY_LABELS:
+                    msg += f"  ├ Monthly Direction: {MONTHLY_LABELS[monthly]}\n"
+                msg += f"  ├ Signal: {arrow}\n"
                 msg += f"  ├ Band touch: {touch_time}\n"
                 msg += f"  ├ EMA close: {signal_time}\n"
-                if mk is not None and md is not None:
-                    msg += f"  ├ Monthly Stoch: %K {mk:.1f} / %D {md:.1f}\n"
                 msg += f"  └ Close: {price}\n\n"
 
         msg += "─" * 15 + "\n\n"

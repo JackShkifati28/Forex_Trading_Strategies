@@ -189,8 +189,7 @@ class BBEmaRetrace(BaseStrategy):
         if active is not None:
             self.ledger.update_status(
                 self.pair, active.signal, active.touch_time, active.signal_time, active.price,
-                monthly_k=self.monthly_kd[0] if self.monthly_kd else None,
-                monthly_d=self.monthly_kd[1] if self.monthly_kd else None,
+                monthly_trend=self.monthly_trend,
             )
             if not stored or stored["signal_time"] != active.signal_time:
                 self.log(f"[{self.timeframe}] New {active.signal} signal at {active.signal_time}")
