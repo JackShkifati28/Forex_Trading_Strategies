@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Forex app walkthrough</title>
+<meta name="claude:search" content="An illustrated walkthrough of a design for a mobile Forex alerts and backtesting app. Readers scroll through phone screens with short explanations and can open a clickable version of the design. White, blue and purple bands. Also called an app tour, product demo or prototype guide.">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1a2e);--ink:light-dark(#0f1c30,#f2f5fa);--mut:light-dark(#4a586e,#b4c0d3);--blue:#2459d6;--hist:light-dark(#e9defa,#33264f);--edge:light-dark(#0f1c30,#3d4c68)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 'Hanken Grotesk',system-ui,sans-serif;overflow-x:clip}
+section,header,footer{padding:clamp(40px,6vw,84px) max(5vw,16px)}
+section>*,header>*,footer>*{max-width:1160px;margin-inline:auto}
+h1{font-size:clamp(36px,5.4vw,60px);line-height:1.03;font-weight:800;margin:0 0 18px;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:clamp(29px,3.8vw,42px);line-height:1.08;font-weight:800;margin-block:0 10px;letter-spacing:-.015em;text-wrap:balance}
+h3{font-size:21px;line-height:1.2;font-weight:700;margin:0 0 6px}
+p{margin:0;max-width:62ch}.lead{font-size:19px;max-width:1160px}.lead span{display:block;max-width:74ch}
+header{background:var(--blue);color:#fff;padding-bottom:0;overflow:hidden}
+.top{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:40px;align-items:end}
+.copy{padding-bottom:clamp(36px,5vw,72px);align-self:center}
+.copy p{font-size:19px;max-width:46ch}.copy .note{font-size:16px;margin-top:22px;padding-top:16px;border-top:1px solid #ffffff70}
+.pair{display:flex;gap:18px;height:clamp(330px,46vw,540px);justify-content:center}
+.pair img{width:min(48%,270px);height:auto;align-self:flex-start;border-radius:26px;border:5px solid #0f1c30}.pair img+img{margin-top:56px}
+.go{display:inline-block;margin-top:24px;min-height:50px;padding:0 24px;border:0;border-radius:12px;background:#fff;color:#143b9c;font:700 17px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:48px 36px;margin-top:36px}
+.steps.four{grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:48px 26px}
+article{display:grid;grid-template-rows:auto 1fr auto;gap:0;grid-row:auto}article p{color:var(--mut);padding-bottom:18px}
+.shot{display:block;width:100%;max-width:330px;padding:0;border:5px solid var(--edge);border-radius:30px;background:#fff;overflow:hidden;cursor:pointer;position:relative;font:600 15px 'Hanken Grotesk',system-ui,sans-serif}
+.shot img,.pair img{display:block}.shot img{width:100%;height:auto}
+.shot span{position:absolute;right:10px;top:50%;background:#0f1c30;color:#fff;padding:9px 14px;border-radius:9px;opacity:0;transition:opacity .15s}.shot:hover span,.shot:focus-visible span{opacity:1}
+:focus-visible{outline:3px solid #f0a020;outline-offset:3px}
+.hist{background:var(--hist)}.hist article p{color:var(--ink)}
+.build{padding-top:0}
+.view{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,330px);gap:48px;align-items:center;justify-content:center}.viewband{background:#0f1c30;color:#fff}.viewband .shot{border-color:#fff}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px 30px;margin:26px auto 0}dt{font-weight:700}dd{margin:2px 0 0;color:#dfe7fb}
+footer{background:var(--blue);color:#fff}
+dialog{padding:0;border:0;border-radius:22px;background:#0f1c30;width:min(390px,96vw,calc((100dvh - 80px)*.462));overflow:hidden}dialog::backdrop{background:#0a1322d9}
+dialog div{display:flex;justify-content:space-between;align-items:center;color:#fff;padding:4px 6px 4px 16px;font-weight:600;font-size:15px}
+dialog button{min-height:44px;padding:0 14px;border:0;background:none;color:#fff;font:700 15px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer}
+iframe{display:block;width:100%;aspect-ratio:390/844;border:0;background:#fff}
+@media(max-width:760px){.top,.view{grid-template-columns:minmax(0,1fr);gap:22px}.copy{padding-bottom:0}.pair{height:400px}.shot{margin-inline:auto}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@page{size:A4 landscape;margin:0}
+@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}:root{color-scheme:light}body{font-size:13px;line-height:1.42}.go,.shot span,dialog{display:none!important}
+section,header,footer{padding:11mm 14mm}section{break-inside:avoid}.pb{break-before:page}h1{font-size:42px}h2{font-size:27px}h3{font-size:16px}.lead{font-size:15px}
+header{height:210mm;padding-bottom:0;break-after:page}.top{grid-template-columns:1fr 1fr;height:100%}.pair{height:175mm;gap:14px}.pair img{width:48%}
+.steps,.steps.four{grid-template-columns:repeat(3,1fr);gap:7mm;margin-top:6mm}.steps.four{grid-template-columns:repeat(4,1fr)}article{break-inside:avoid;justify-items:start}article p{padding-bottom:3mm}
+section{min-height:210mm}.build{padding-top:11mm}.shot{width:58mm;border-width:3px;border-radius:15px;margin:0}.steps>article:nth-child(4){break-before:auto}.view{grid-template-columns:1fr 62mm;height:100%}.view .shot{width:60mm}.viewband{height:210mm;break-before:page}footer{height:210mm;padding-top:24mm;break-before:page}dl{grid-template-columns:1fr 1fr;font-size:19px;gap:12mm 16mm;margin-top:14mm}dd{color:#dfe7fb}}
+</style></head><body>
+<header><div class="top"><div class="copy"><h1>A Forex app that shows its reasoning</h1>
+<p>It watches currency prices for the setups you define, alerts you when one appears, and shows exactly what set it off. You can also test the same rules on past prices.</p>
+<button class="go" data-go="live">Try the clickable design</button>
+<p class="note">This is a design, not a working app yet. Every price, trade and result shown is made up and says nothing about real performance.</p></div>
+<div class="pair"><img src="live.webp" width="780" height="1688" alt="Live screen with signal cards"><img src="why.webp" width="780" height="1688" alt="Chart showing why a signal triggered"></div></div></header>
+<section><h2>Watch the market live</h2><p class="lead"><span>Your strategies check every new candle and tell you what they find right now.</span></p><div class="steps"><article><h3>Every signal is a card</h3><p>When a strategy finds a trade, a card appears with the pair, the direction, the price and how it is doing so far. The strip at the top shows that monitoring is running.</p><button class="shot" data-go="live" aria-label="Open this screen in the clickable design"><img src="live.webp" width="780" height="1688" loading="lazy" alt="Live screen with signal cards"><span>Open this screen</span></button></article><article><h3>Tap a card to see where it happened</h3><p>The chart marks the exact candle where each condition was met, and where the trade ended. Below it you record whether you took the trade.</p><button class="shot" data-go="why" aria-label="Open this screen in the clickable design"><img src="why.webp" width="780" height="1688" loading="lazy" alt="Signal detail with numbered markers on the chart"><span>Open this screen</span></button></article><article><h3>Then read why it happened</h3><p>Each condition is listed with the exact numbers behind it. Here the price touched the lower band, moved back above its average, and the monthly trend agreed, so the app said BUY.</p><button class="shot" data-go="why" aria-label="Open this screen in the clickable design"><img src="why2.webp" width="780" height="1688" loading="lazy" alt="List of three conditions, all met"><span>Open this screen</span></button></article><article><h3>Keep a journal of what you took</h3><p>Taken and skipped signals are added up separately. Over time this shows whether your own choices are helping.</p><button class="shot" data-go="journal" aria-label="Open this screen in the clickable design"><img src="journal.webp" width="780" height="1688" loading="lazy" alt="Trade journal"><span>Open this screen</span></button></article><article><h3>Decide how often it can interrupt you</h3><p>Set quiet hours, limit alerts for each pair, and get one notification when several pairs signal together. A preview shows what you would have received.</p><button class="shot" data-go="controls" aria-label="Open this screen in the clickable design"><img src="controls.webp" width="780" height="1688" loading="lazy" alt="Alert settings"><span>Open this screen</span></button></article><article><h3>Know when it stops watching</h3><p>If prices stop arriving, the app says so and notifies you. You won&rsquo;t mistake a lost connection for a quiet market.</p><button class="shot" data-go="outage" aria-label="Open this screen in the clickable design"><img src="outage.webp" width="780" height="1688" loading="lazy" alt="Live screen warning that prices have stopped"><span>Open this screen</span></button></article></div></section>
+<section class="build pb"><h2>Build a strategy once</h2><p class="lead"><span>A strategy is a set of conditions. The same one works for live alerts and for testing, and several can be combined into one.</span></p><div class="steps"><article><h3>Start from a point on the chart</h3><p>Tap any candle and the app suggests conditions that were true at that moment. Tick the ones you want and you have an alert.</p><button class="shot" data-go="pick" aria-label="Open this screen in the clickable design"><img src="pick.webp" width="780" height="1688" loading="lazy" alt="Chart with a tapped candle and suggested conditions"><span>Open this screen</span></button></article><article><h3>Or write the conditions yourself</h3><p>Choose what to watch, what to compare it with and the timeframe. Conditions can all be needed together, happen in order, or work one at a time.</p><button class="shot" data-go="build" aria-label="Open this screen in the clickable design"><img src="build.webp" width="780" height="1688" loading="lazy" alt="Strategy builder"><span>Open this screen</span></button></article><article><h3>Go live now, test it, or both</h3><p>Testing first is optional. Changes are saved as a new version, and the live version keeps running until you switch. This page also compares live results with the backtest.</p><button class="shot" data-go="strategy" aria-label="Open this screen in the clickable design"><img src="strategy.webp" width="780" height="1688" loading="lazy" alt="Strategy page with versions and live comparison"><span>Open this screen</span></button></article></div></section>
+<section class="viewband"><div class="view"><div><h2>Keep several charts in one view</h2><p class="lead"><span>Each window has its own strategy, pair, timeframe and indicators. Save different sets, such as a morning check or yen pairs only, and swipe between them. On a larger screen, more windows sit side by side.</span></p></div><button class="shot" data-go="views" aria-label="Open this screen in the clickable design"><img src="views.webp" width="780" height="1688" alt="Saved view with five strategy windows"><span>Open this screen</span></button></div></section>
+<section class="hist pb"><h2>Test it on past prices</h2><p class="lead"><span>Backtesting answers a different question: how would this have performed? It is separate from live monitoring, never sends alerts, and is marked in purple throughout the app.</span></p><div class="steps four"><article><h3>See how it would have done</h3><p>Pick the dates and pairs. Trading costs are taken off, and the last part of the period is kept aside to check that the result was not a fluke.</p><button class="shot" data-go="btresult" aria-label="Open this screen in the clickable design"><img src="btresult.webp" width="780" height="1688" loading="lazy" alt="Backtest results"><span>Open this screen</span></button></article><article><h3>Step through every trade</h3><p>Each entry and exit is drawn on the chart, one trade at a time.</p><button class="shot" data-go="replay" aria-label="Open this screen in the clickable design"><img src="replay.webp" width="780" height="1688" loading="lazy" alt="Chart with entry and exit markers"><span>Open this screen</span></button></article><article><h3>Find out why a setup failed</h3><p>The app also keeps the near misses and marks the condition that blocked each one.</p><button class="shot" data-go="whynot" aria-label="Open this screen in the clickable design"><img src="whynot.webp" width="780" height="1688" loading="lazy" alt="Failed setup with one condition not met"><span>Open this screen</span></button></article><article><h3>Compare versions side by side</h3><p>Put up to three runs next to each other to see which rules worked better.</p><button class="shot" data-go="btresult" aria-label="Open this screen in the clickable design"><img src="compare.webp" width="780" height="1688" loading="lazy" alt="Comparison table of three backtests"><span>Open this screen</span></button></article></div></section>
+<footer class="end"><h2>Words you will see in the app</h2><dl>
+<div><dt>Pair</dt><dd>Two currencies priced against each other, such as EUR/USD.</dd></div>
+<div><dt>Pip</dt><dd>The usual unit for a small price move. For EUR/USD it is 0.0001.</dd></div>
+<div><dt>Candle</dt><dd>One bar on the chart, showing how the price moved in a set time, such as 4 hours.</dd></div>
+<div><dt>Indicator</dt><dd>A line worked out from past prices, such as an average. Strategies compare prices with these.</dd></div>
+<div><dt>Signal</dt><dd>The moment a strategy&rsquo;s conditions are met. The app alerts you, and you decide whether to trade.</dd></div>
+<div><dt>Risk to reward</dt><dd>The size of the average win compared with the average loss.</dd></div></dl>
+<button class="go" data-go="live">Try the clickable design</button></footer>
+<dialog id="app" aria-label="Clickable design"><div><span>Sample prices</span><button id="shut">Close</button></div></dialog>
+<script>{
+const box=document.getElementById('app');
+const show=(s)=>{box.querySelector('iframe')?.remove();const f=document.createElement('iframe');f.title='Clickable app design';f.src='app.html#'+s;box.append(f);box.showModal();};
+document.querySelectorAll('[data-go]').forEach((b)=>b.addEventListener('click',()=>show(b.dataset.go)));
+document.getElementById('shut').addEventListener('click',()=>box.close());
+box.addEventListener('click',(e)=>{if(e.target===box)box.close();});
+}</script></body></html>
