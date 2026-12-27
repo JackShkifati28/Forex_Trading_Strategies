@@ -1,7 +1,9 @@
 // OANDA v20 prices, kept in the local database so each candle is downloaded once.
-import type { DatabaseSync } from 'node:sqlite'; import type { Bars, Tf } from '../shared/types.ts'; import type { Prices, Quote } from '../shared/service.ts'; import { marketOpen } from '../shared/service.ts'; import { MS } from '../shared/engine.ts';
+import type { DatabaseSync } from 'node:sqlite'; import type { Bars, Tf } from '../shared/types.ts'; import type { Prices, Quote } from '../shared/service.ts'; import { marketOpen } from '../shared/service.ts'; import { MS } from '../shared/engine.ts'; import { local } from '../shared/alerts.ts';
 interface Candle { complete: boolean; volume: number; time: string; mid: { o: string; h: string; l: string; c: string } }
 const G: Record<Tf, string> = { M5: 'M5', M15: 'M15', H1: 'H1', H4: 'H4', D: 'D', W: 'W', M: 'M' }, wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Months differ in length: a monthly candle closes at 5 PM in New York on the last day of its month. */
+export function monthEnd(open: number) { const d = new Date(open + 3 * 864e5), t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - 3 * 36e5; return local('America/New_York', t).hour === 16 ? t + 36e5 : t; }
 export class Oanda implements Prices {
   sample = false; private db: DatabaseSync; private token: string; private account: string; private base: string; private names: string[] | null = null; private mem = new Map<string, Bars>(); private retry = new Map<string, number>(); private locks = new Map<string, Promise<boolean>>(); private now: () => number;
   constructor(o: { db: DatabaseSync; token: string; account: string; base?: string; now?: () => number }) { this.db = o.db; this.token = o.token; this.account = o.account; this.base = o.base || 'https://api-fxpractice.oanda.com'; this.now = o.now || Date.now; }
@@ -32,6 +34,6 @@ export class Oanda implements Prices {
   private cover(pair: string, tf: Tf, a: number) { this.db.prepare('INSERT INTO cover VALUES (?, ?, ?) ON CONFLICT (pair, tf) DO UPDATE SET a = MIN(a, excluded.a)').run(pair, tf, a); }
   load = (pair: string, tf: Tf): Bars => {
     const k = pair + tf, m = this.mem.get(k); if (m) return m; const rows = this.db.prepare('SELECT t, o, h, l, c, v FROM candles WHERE pair = ? AND tf = ? ORDER BY t').all(pair, tf) as Record<string, number>[], b: Bars = { t: [], x: [], o: [], h: [], l: [], c: [], v: [] }, now = this.now();
-    rows.forEach((r, i) => { b.t.push(r.t); b.o.push(r.o); b.h.push(r.h); b.l.push(r.l); b.c.push(r.c); b.v.push(r.v); b.x.push(Math.min(r.t + MS[tf], i + 1 < rows.length ? rows[i + 1].t : now)); }); if (this.mem.size > 1200) this.mem.clear(); this.mem.set(k, b); return b;
+    rows.forEach((r, i) => { b.t.push(r.t); b.o.push(r.o); b.h.push(r.h); b.l.push(r.l); b.c.push(r.c); b.v.push(r.v); b.x.push(Math.min(tf === 'M' ? monthEnd(r.t) : r.t + MS[tf], i + 1 < rows.length ? rows[i + 1].t : now)); }); if (this.mem.size > 1200) this.mem.clear(); this.mem.set(k, b); return b;
   };
 }

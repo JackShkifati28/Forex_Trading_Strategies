@@ -5,7 +5,7 @@ const HOSTS = [/^web\.push\.apple\.com$/, /\.push\.apple\.com$/, /^fcm\.googleap
 export class Notifier {
   store: Store; key: string; private tg?: { token: string; chat: string }; private sendWeb: (d: NonNullable<Device['web']>, body: string) => Promise<unknown>;
   constructor(store: Store, o: { subject: string; telegram?: { token: string; chat: string }; sendWeb?: Notifier['sendWeb'] }) {
-    this.store = store; this.tg = o.telegram; let k = store.get<{ publicKey: string; privateKey: string }>('vapid'); if (!k) { k = webpush.generateVAPIDKeys(); store.set('vapid', k); } this.key = k.publicKey;
+    this.store = store; this.tg = o.telegram; const k = store.get<{ publicKey: string; privateKey: string }>('vapid') || webpush.generateVAPIDKeys(); store.set('vapid', k); this.key = k.publicKey;
     this.sendWeb = o.sendWeb || ((d, body) => webpush.sendNotification(d, body, { vapidDetails: { subject: o.subject, publicKey: k.publicKey, privateKey: k.privateKey }, TTL: 6 * 3600, urgency: 'high', timeout: 15000 }));
   }
   devices(): Device[] { return this.store.get<Device[]>('devices') || []; }

@@ -1,5 +1,5 @@
 import { mkdirSync, existsSync } from 'node:fs'; import { dirname, resolve } from 'node:path'; import { SqliteStore, openDb } from './store.ts'; import { Oanda } from './oanda.ts'; import { Notifier } from './notify.ts'; import { serve } from './http.ts'; import { Service } from '../shared/service.ts'; import { SamplePrices } from '../shared/sample.ts';
-const E = process.env, stop = (m: string): never => { console.error(m); process.exit(1); }, sample = E.SAMPLE === '1';
+const E = process.env, stop = (m: string) => { console.error(m); process.exit(1); }, sample = E.SAMPLE === '1';
 if (!sample && (!E.API_TOKEN || !E.ACCOUNT_ID)) stop('Set API_TOKEN and ACCOUNT_ID (the same names the bot uses), or SAMPLE=1 to try it on made-up prices.');
 const code = E.APP_CODE || ''; if (code.length < 16) stop('Set APP_CODE to a long access code (16 characters or more). You type it once on the phone.');
 const file = resolve(E.DB_FILE || 'data/app.db'); mkdirSync(dirname(file), { recursive: true }); const db = openDb(file), store = new SqliteStore(db);

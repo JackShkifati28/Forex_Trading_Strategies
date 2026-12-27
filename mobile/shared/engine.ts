@@ -176,10 +176,15 @@ export function label(s: Spec): string {
   const d = INDICATORS[s.t]; if (!d) return s.t; const ln = d.lines.find((l) => l[0] === (s.k || 'v'))?.[1] || ''; return d.short + (ln ? ' ' + ln : '') + (s.p.length ? ' (' + s.p.join(', ') + ')' : '') + (s.src && s.src !== 'Close' ? ' of the ' + s.src.toLowerCase() : '');
 }
 export const condText = (c: Cond) => label(c.a) + ' ' + c.op + ' ' + label(c.b) + (c.tf === 'H4' ? '' : ', ' + TFN[c.tf]);
-export function describe(r: Rules, find: Find): string {
-  if (r.parts) { const w = r.within || 24; return r.parts.map((q) => find(q.id, q.v)?.name || 'Deleted strategy').join(r.mode === 'any' ? ' or ' : ' and ') + (r.mode === 'any' ? '' : ', within ' + (w >= 168 ? '1 week' : w >= 48 ? w / 24 + ' days' : w === 24 ? '1 day' : w + ' hours')); }
+function triggerText(r: Rules, find: Find): string {
+  if (r.parts) { const w = r.within || 24; return r.parts.map((q) => find(q.id, q.v)?.name || 'Deleted strategy').join(r.mode === 'any' ? ' or ' : ' and ') + (r.mode === 'any' ? '' : ', within ' + (w >= 336 ? w / 168 + ' weeks' : w >= 168 ? '1 week' : w >= 48 ? w / 24 + ' days' : w === 24 ? '1 day' : w + ' hours')); }
   const low = (t: string) => (t.startsWith('Price') ? 'p' + t.slice(1) : t), st = r.conds.filter((c) => !c.f), fl = r.conds.filter((c) => c.f);
   return st.map((c, i) => (i ? { order: ', then ', any: ', or ', all: ', and ' }[r.join] + low(condText(c)) : condText(c))).join('') + (fl.length ? '. Only when ' + fl.map((c) => low(condText(c))).join(' and ') : '');
+}
+/** One sentence on what triggers a strategy and one on what ends it, so two versions never read the same. */
+export function describe(r: Rules, find: Find): string {
+  if (r.side === 'Alert only') return triggerText(r, find); const e = [...(r.exit === 'Stop or target only' ? [] : ['the ' + r.exit.toLowerCase()]), ...(r.sl ? [r.sl + ' pips of loss'] : []), ...(r.tp ? [r.tp + ' pips of gain'] : [])];
+  return triggerText(r, find) + (e.length ? '. Ends at ' + (e.length > 1 ? e.slice(0, -1).join(', ') + ' or ' + e[e.length - 1] : e[0]) : '') + (r.watch && r.conds.some((c) => c.f) && !r.parts ? ', or when a filter stops matching' : '');
 }
 const num = (v: number, s: Spec, pair: string) => (isPrice(s) ? v.toFixed(dp(pair)) : Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('en-US') : Math.abs(v) < .1 && v ? v.toFixed(5) : v.toFixed(1));
 /** The two numbers a condition compared, in words. */

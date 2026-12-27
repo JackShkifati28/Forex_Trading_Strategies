@@ -1,0 +1,13 @@
+import { dp } from '../shared/engine.ts';
+export const nice = (n: number, d = 0) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).replace('-', '\u2212');
+export const signed = (n: number, d = 0) => { const r = Number(n.toFixed(d)); return (r > 0 ? '+' : '') + nice(r || 0, d); };
+export const pct = (n: number) => Math.round(n * 100) + '%';
+export const price = (pair: string, n: number) => n.toFixed(dp(pair));
+export const day = (t: number, year = false) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
+export const month = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+export const clock = (t: number) => { const d = new Date(t); return d.toLocaleTimeString('en-US', { hour: 'numeric', ...(d.getMinutes() ? { minute: '2-digit' } : {}) }).replace('\u202f', ' '); };
+export const when = (t: number) => day(t) + ', ' + clock(t);
+export const hour = (h: number) => (h % 12 || 12) + (h < 12 ? ' AM' : ' PM');
+export const ago = (ms: number) => { const m = Math.floor(ms / 6e4); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.floor(m / 60) + ' h ago' : Math.floor(m / 1440) + (m < 2880 ? ' day ago' : ' days ago'); };
+export const plural = (n: number, w: string) => nice(n) + ' ' + w + (n === 1 ? '' : 's');
+export const TF_SHORT = { M5: '5m', M15: '15m', H1: '1H', H4: '4H', D: 'D', W: 'W', M: 'M' } as const;

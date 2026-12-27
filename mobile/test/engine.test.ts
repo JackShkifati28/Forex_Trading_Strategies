@@ -3,7 +3,7 @@ import { INDICATORS, calc } from '../shared/indicators.ts'; import { samplePrice
 import { at, backtest, compile, explain, finder, mirror, rightNow, simulate } from '../shared/engine.ts'; import { seeds } from '../shared/seeds.ts'; import type { Rules } from '../shared/types.ts';
 const now = Date.UTC(2026, 11, 25, 20), load = samplePrices(now), S = seeds(SAMPLE_PAIRS, now), find = finder(S), Y = 365 * 864e5;
 test('every indicator draws finite values and never looks ahead', () => {
-  const b = load('EUR_USD', 'H4'), n = 1200, cut = (k: number) => Object.fromEntries(Object.entries(b).map(([q, a]) => [q, (a as number[]).slice(0, k)])) as typeof b, A = cut(n), B = cut(n + 150);
+  const b = load('EUR_USD', 'H4'), n = 1200, cut = (k: number) => Object.fromEntries(Object.entries(b).map(([q, a]) => [q, (a as number[]).slice(0, k)])) as unknown as typeof b, A = cut(n), B = cut(n + 150);
   for (const [t, d] of Object.entries(INDICATORS)) { const p = d.params.map((q) => q[1]), x = calc(A, t, p), y = calc(B, t, p); for (const [k] of d.lines) { assert.ok(x[k], t + k); assert.equal(x[k].length, n, t); assert.ok(Number.isFinite(x[k][n - 1] as number), t + ' ' + k + ' ' + x[k][n - 1]); for (let i = 0; i < n; i++) if (x[k][i] !== y[k][i]) assert.fail(t + ' ' + k + ' changes later at ' + i); } }
 });
 test('known indicator values', () => {

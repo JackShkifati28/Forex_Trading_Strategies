@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "Forex Alerts",
+    "slug": "forex-alerts",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "forexalerts",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "com.example.forexalerts" },
+    "android": { "package": "com.example.forexalerts", "adaptiveIcon": { "foregroundImage": "./assets/icon.png", "backgroundColor": "#0f1c30" } },
+    "web": { "bundler": "metro", "output": "single", "favicon": "./assets/icon.png" },
+    "plugins": ["expo-secure-store", "expo-notifications"]
+  }
+}
