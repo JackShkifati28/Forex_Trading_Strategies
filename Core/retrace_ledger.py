@@ -9,15 +9,18 @@ MONTHLY_LABELS = {"BUY": "STOCH UP 📈", "SELL": "STOCH DOWN 📉"}
 
 class RetraceLedger(AlertLedger):
     """
-    Ledger for the Bollinger/EMA retrace strategy.
+    Ledger for the Bollinger strategies (EMA retrace and band touch).
 
-    One instance (and one DB file) per timeframe, so EUR_USD can be SELL on
-    the Daily and BUY on the 4H at the same time without colliding. Reuses
+    One instance (and one DB file) per channel, so EUR_USD can be SELL on
+    one and BUY on the other at the same time without colliding. Reuses
     AlertLedger's connection handling, locking, has_updates() and
     mark_pairs_as_sent(); only the schema and message format differ.
+
+    show_ema_close=False drops the "EMA close" line for strategies without an EMA.
     """
 
-    def __init__(self, db_path: str, title: str):
+    def __init__(self, db_path: str, title: str, show_ema_close: bool = True):
+        self.show_ema_close = show_ema_close
         self.title = title
         super().__init__(db_path=db_path)
 
@@ -179,7 +182,8 @@ class RetraceLedger(AlertLedger):
                 if monthly in MONTHLY_LABELS:
                     msg += f"  ├ Monthly Direction: {MONTHLY_LABELS[monthly]}\n"
                 msg += f"  ├ Band touch: {touch_time}\n"
-                msg += f"  ├ EMA close: {signal_time}\n"
+                if self.show_ema_close:
+                    msg += f"  ├ EMA close: {signal_time}\n"
                 msg += f"  └ Close: {price}\n\n"
 
         msg += "─" * 15 + "\n\n"

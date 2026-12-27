@@ -151,6 +151,7 @@ import logging
 import glob
 from concurrent.futures import ThreadPoolExecutor
 import concurrent.futures
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
 from zoneinfo import ZoneInfo
@@ -158,6 +159,7 @@ from zoneinfo import ZoneInfo
 from Core.oanda_client import OandaClient
 from Core.smsNotifier import TelegramNotifier
 from Core.retrace_ledger import RetraceLedger
+from strategies.band_touch import BandTouch
 from strategies.bb_ema_retrace import BBEmaRetrace
 
 # --- CONFIGURATION ---
@@ -165,12 +167,23 @@ MAX_WORKERS = 10
 CYCLE_TIMEOUT = 60  # was 30 — too tight for 68 pairs when Oanda is sluggish
 BOOT_RETRY_MAX_BACKOFF = 300  # cap retry backoff at 5 min
 
-# One Telegram channel + one ledger DB per timeframe.
-# Oanda granularity -> (channel title, ledger db path, env var with the Telegram chat id)
-CHANNELS = {
-    "D":  ("Daily Retrace", "Logs/retrace_daily.db", "GROUP_ID_DAILY"),
-    "H4": ("4H Retrace",    "Logs/retrace_4h.db",    "GROUP_ID_4H"),
-}
+
+@dataclass(frozen=True)
+class Channel:
+    """One strategy on one timeframe, with its own Telegram group and ledger DB."""
+    title: str
+    strategy: type
+    timeframe: str        # Oanda granularity
+    db_path: str
+    chat_env: str         # env var with the Telegram chat id
+    show_ema_close: bool
+
+
+CHANNELS = [
+    # Replaced "Daily Retrace". It posts to the same group, so the env var name is unchanged.
+    Channel("Forex-Band-touch 4H", BandTouch, "H4", "Logs/band_touch_4h.db", "GROUP_ID_DAILY", False),
+    Channel("4H Retrace", BBEmaRetrace, "H4", "Logs/retrace_4h.db", "GROUP_ID_4H", True),
+]
 
 # --- LOGGING ---
 # Configure ONCE here. Do NOT call logging.basicConfig or addHandler anywhere else
@@ -258,8 +271,8 @@ if __name__ == "__main__":
                 log.warning(f"Could not clear {log_path}: {e}")
 
     ledgers = {
-        tf: RetraceLedger(db_path=db_path, title=title)
-        for tf, (title, db_path, _) in CHANNELS.items()
+        ch.title: RetraceLedger(ch.db_path, ch.title, show_ema_close=ch.show_ema_close)
+        for ch in CHANNELS
     }
 
     if wipe:
@@ -276,22 +289,22 @@ if __name__ == "__main__":
     )
 
     notifiers = {}
-    for tf, (title, _, env_var) in CHANNELS.items():
-        chat_id = os.getenv(env_var)
+    for ch in CHANNELS:
+        chat_id = os.getenv(ch.chat_env)
         if not chat_id:
-            log.warning(f"{env_var} not set — '{title}' falls back to GROUP_ID.")
+            log.warning(f"{ch.chat_env} not set — '{ch.title}' falls back to GROUP_ID.")
             chat_id = os.getenv("GROUP_ID")
-        notifiers[tf] = TelegramNotifier(
-            token=os.getenv("TELEGRAM_API_TOKEN"), chat_ids=chat_id, title=title
+        notifiers[ch.title] = TelegramNotifier(
+            token=os.getenv("TELEGRAM_API_TOKEN"), chat_ids=chat_id, title=ch.title
         )
 
     bots_names = db_client.getPairs()
     bots = [
-        BBEmaRetrace(name, db_client, notifiers[tf], ledgers[tf], timeframe=tf)
-        for tf in CHANNELS
+        ch.strategy(name, db_client, notifiers[ch.title], ledgers[ch.title], timeframe=ch.timeframe)
+        for ch in CHANNELS
         for name in bots_names
     ]
-    log.info(f"Loaded {len(bots_names)} pairs x {len(CHANNELS)} timeframes = {len(bots)} bots.")
+    log.info(f"Loaded {len(bots_names)} pairs x {len(CHANNELS)} channels = {len(bots)} bots.")
 
     try:
         while True:
@@ -305,13 +318,12 @@ if __name__ == "__main__":
             ok = len(bots) - len(laggards)
             log.info(f"Cycle finished in {elapsed:.2f}s — {ok}/{len(bots)} succeeded")
 
-            for tf, ledger in ledgers.items():
-                title = CHANNELS[tf][0]
+            for title, ledger in ledgers.items():
                 if ledger.has_updates():
                     log.info(f"[Dispatcher] {title}: update detected — sending ledger.")
                     try:
                         message, sent_pairs = ledger.get_ledger_with_history()
-                        notifiers[tf].send_alert(message)
+                        notifiers[title].send_alert(message)
                         ledger.mark_pairs_as_sent(sent_pairs)
                     except Exception as e:
                         log.error(f"[Dispatcher] {title}: failed to send Telegram update: {e}")
