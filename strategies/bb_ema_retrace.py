@@ -14,8 +14,7 @@ stochastic (7, 10, 3) on the last CLOSED monthly candle points the same way
 (%K above %D -> BUY, %K below %D -> SELL). If the monthly turns against a
 signal that is already in the ledger, the signal is removed.
 
-Only completed candles are evaluated. Runs independently per timeframe
-(H4 -> "4H Retrace" channel, D -> "Daily Retrace" channel).
+Only completed candles are evaluated. Runs on H4 for the "4H Retrace" channel.
 """
 from dataclasses import dataclass
 from datetime import datetime
@@ -141,6 +140,7 @@ def monthly_direction(df: pd.DataFrame) -> Optional[str]:
 
 
 class BBEmaRetrace(BaseStrategy):
+    log_tag = "Retrace"  # tells strategies apart in the shared per-pair log
 
     def __init__(self, pair, api_client, notifier, ledger, timeframe="H4"):
         super().__init__(pair, api_client, notifier, ledger)
@@ -151,11 +151,14 @@ class BBEmaRetrace(BaseStrategy):
         self.monthly_kd: Optional[tuple] = None
 
     def _filtered_active(self) -> Optional[ActiveSignal]:
-        """The EMA signal, but only if the monthly stochastic agrees with it."""
+        """The strategy's signal, but only if the monthly stochastic agrees with it."""
         a = self.state.active
         if a is not None and a.signal == self.monthly_trend:
             return a
         return None
+
+    def _evaluate(self, df: pd.DataFrame) -> RetraceState:
+        return evaluate(df)
 
     def _latest_complete_time(self):
         df = self.fetch_candles(self.timeframe, PROBE_CANDLES)
@@ -170,19 +173,19 @@ class BBEmaRetrace(BaseStrategy):
 
         # Stored signal is gone or replaced by a different one -> archive it.
         if stored and (active is None or stored["signal_time"] != active.signal_time):
-            ema_still_active = (
+            setup_still_active = (
                 self.state.active is not None
                 and self.state.active.signal_time == stored["signal_time"]
             )
-            if ema_still_active:
-                # EMA setup is still valid; the monthly stochastic turned against it.
+            if setup_still_active:
+                # The setup is still valid; the monthly stochastic turned against it.
                 self.ledger.deactivate_signal(self.pair)
                 reason = f"monthly stochastic now {self.monthly_trend}"
             else:
                 self.ledger.deactivate_signal(self.pair, override_time=self.state.last_invalidated_at)
                 reason = "opposite band touched"
             self.log(
-                f"[{self.timeframe}] Removed {stored['signal']} "
+                f"[{self.timeframe} {self.log_tag}] Removed {stored['signal']} "
                 f"(from {stored['signal_time']}): {reason}"
             )
 
@@ -192,10 +195,10 @@ class BBEmaRetrace(BaseStrategy):
                 monthly_trend=self.monthly_trend,
             )
             if not stored or stored["signal_time"] != active.signal_time:
-                self.log(f"[{self.timeframe}] New {active.signal} signal at {active.signal_time}")
+                self.log(f"[{self.timeframe} {self.log_tag}] New {active.signal} signal at {active.signal_time}")
         elif self.state.active is not None:
             self.log(
-                f"[{self.timeframe}] {self.state.active.signal} at {self.state.active.signal_time} "
+                f"[{self.timeframe} {self.log_tag}] {self.state.active.signal} at {self.state.active.signal_time} "
                 f"held back: monthly stochastic is {self.monthly_trend}"
             )
 
@@ -203,7 +206,7 @@ class BBEmaRetrace(BaseStrategy):
         try:
             latest = self._latest_complete_time()
             if latest is None:
-                self.log(f"[{self.timeframe}] No candle data this cycle.")
+                self.log(f"[{self.timeframe} {self.log_tag}] No candle data this cycle.")
                 return
             if latest == self.last_processed_candle:
                 return  # no new closed candle since last evaluation
@@ -216,20 +219,20 @@ class BBEmaRetrace(BaseStrategy):
             # the candle processed) so it is retried next cycle.
             df_m = self.fetch_candles("M", MONTHLY_CANDLES)
             if df_m is None or df_m.empty:
-                self.log(f"[{self.timeframe}] No monthly data this cycle; will retry.")
+                self.log(f"[{self.timeframe} {self.log_tag}] No monthly data this cycle; will retry.")
                 return
 
             self.monthly_kd = monthly_stoch(df_m)
             self.monthly_trend = direction_from_stoch(self.monthly_kd)
-            self.state = evaluate(df)
+            self.state = self._evaluate(df)
             self._sync_ledger()
             self.last_processed_candle = latest
 
             a = self.state.active
             self.log(
-                f"[{self.timeframe}] Evaluated close {format_oanda_time(latest)} | "
+                f"[{self.timeframe} {self.log_tag}] Evaluated close {format_oanda_time(latest)} | "
                 f"Active: {a.signal if a else 'NONE'} | Monthly: {self.monthly_trend} | "
                 f"Armed: {self.state.armed}"
             )
         except Exception as e:
-            self.log(f"[{self.timeframe}] CRITICAL ERROR in run_cycle: {e}")
+            self.log(f"[{self.timeframe} {self.log_tag}] CRITICAL ERROR in run_cycle: {e}")
