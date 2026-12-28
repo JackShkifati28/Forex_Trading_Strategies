@@ -41,6 +41,10 @@ Or with Docker: `docker build -t forex-app .` then `docker run -p 8080:8080 -v f
 
 Keep the data folder: it holds strategies, signals, the journal and the notification keys.
 
+### On the Google Cloud machine that runs the bot
+
+`scripts/release.sh` builds the app and pushes it to the `app-build` branch. On the machine, `deploy/setup.sh NAME` installs it beside the bot with its own user, a memory and processor cap, and an https address through Caddy. Run it again to update. `deploy/remove.sh` takes it off. The bot is not changed or restarted by either.
+
 ## Put it on an iPhone
 
 Notifications need an https address and iOS 16.4 or newer.
