@@ -8,8 +8,10 @@ NAME="${1:?Give the address the app will have, such as app.example.com}"
 REPO="${REPO:-https://github.com/JackShkifati28/Forex_Trading_Strategies.git}" BRANCH="${BRANCH:-app-build}" BOT_ENV="${BOT_ENV:-/opt/forex/.env}"
 APP=/opt/forex-app NODE=v24.24.0 SUM=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 
+# Adds what is missing, upgrades nothing, and keeps Ubuntu from restarting other services such as the bot.
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends git curl xz-utils caddy
+apt-get install -y -qq --no-upgrade --no-install-recommends git curl xz-utils caddy
 
 if [ "$("$APP/node/bin/node" --version 2>/dev/null)" != "$NODE" ]; then
   T=$(mktemp -d); curl -fsSL "https://nodejs.org/dist/$NODE/node-$NODE-linux-x64.tar.xz" -o "$T/node.tar.xz"
