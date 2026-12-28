@@ -33,6 +33,9 @@ test('every screen gets its data', async () => {
     const p = await s.preview({ rules: s.list()[0].vers[0] }); assert.ok(p.n > 5); const ap = await s.alertPreview(); assert.ok(ap.signals > 3 && ap.count > 0); await assert.rejects(s.saveStrategy({ name: 'x', rep: 'Once', send: 'Phone', rules: { ...s.list()[0].vers[0], conds: [] } }), /trigger/); await assert.rejects(s.backtest({ picks: [{ id: 1, v: 1 }], cfg: { pairs: null, tf: 'M5', from: START - 1500 * DAY, to: START, spread: 0, slip: 0, unseen: 0, side: 'Buy' } }), /too many/);
   } finally { r.oanda.stop(); }
 });
+test('backtests charge each pair its own spread', async () => {
+  const r = await rig(), s = r.service; try { await s.setup(); assert.deepEqual(await r.prices.spreads(['EUR_USD']), { EUR_USD: 3 }); const cfg = { pairs: ['EUR_USD'], tf: null, from: START - 400 * DAY, to: START, spread: 0 as number | null, slip: 0, unseen: 0, side: 'Buy' as const }, run = async (c: typeof cfg) => s.result({ id: (await s.backtest({ picks: [{ id: 1, v: 1 }], cfg: c })).ids[0] }), a = await run(cfg), b = await run({ ...cfg, spread: null }); assert.equal(b.by[0].cost, 3); assert.ok(a.st.n > 5 && Math.abs(a.st.net - b.st.net - 3 * a.st.n) < 1e-6); } finally { r.oanda.stop(); }
+});
 test('OANDA: retries when busy, downloads each candle once, matches the source', async () => {
   const r = await rig(); try { r.oanda.busy = 1; await r.prices.ensure('EUR_USD', ['H1'], START - 500 * DAY, START); const b = r.prices.load('EUR_USD', 'H1'); assert.ok(b.c.length > 5000 && b.t.every((t, i) => !i || t > b.t[i - 1]) && b.h.every((h) => h < 9)); const n = r.oanda.calls; await r.prices.ensure('EUR_USD', ['H1'], START - 400 * DAY, START); assert.equal(r.oanda.calls, n); await r.prices.ensure('EUR_USD', ['H1'], START - 600 * DAY, START); assert.ok(r.prices.load('EUR_USD', 'H1').c.length > b.c.length); } finally { r.oanda.stop(); }
 });

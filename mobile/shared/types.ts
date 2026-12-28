@@ -18,6 +18,6 @@ export interface Step { c: Cond; e: number; ok: boolean; part?: string }
 export interface Hit { s: 1 | -1 | 0; e: number; steps: Step[] } // e: close time of the candle that completed it
 export interface Trade { pair: string; tf: Tf; s: 1 | -1 | 0; at: number; en: number; hit: Hit; out: number | null; x: number | null; pips: number; why: string }
 export interface Miss { pair: string; tf: Tf; s: 1 | -1 | 0; e: number; steps: Step[] }
-export interface Config { pairs: string[] | null; tf: Tf | null; from: number; to: number; spread: number; slip: number; unseen: number; side: 'Buy' | 'Sell' }
+export interface Config { pairs: string[] | null; tf: Tf | null; from: number; to: number; spread: number | null; spreads?: Record<string, number>; slip: number; unseen: number; side: 'Buy' | 'Sell' } // spread null: each pair's own, in `spreads`, in pips
 export interface Stats { n: number; net: number; dd: number; win: number; pf: number | null; rr: number | null; avg: number; best: number; worst: number; fq: number }
 export type Load = (pair: string, tf: Tf) => Bars;

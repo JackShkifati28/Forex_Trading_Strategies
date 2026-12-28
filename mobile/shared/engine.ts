@@ -145,12 +145,14 @@ export function stats(tr: Pick<Trade, 'pips'>[], months: number): Stats & { curv
 }
 const MONTH = 30.44 * 864e5;
 export interface Backtest { name: string; v: number; sid: number; tf: Tf; pairs: string[]; cfg: Config; trades: Trade[]; misses: Miss[]; missN: number; st: Stats; curve: [number, number][]; un: [Stats, Stats] | null; cut: number | null; checks: { t: Cond | null; name?: string; pct: number; blocked: number; n?: number }[] }
+/** What one trade costs on a pair, in pips. */
+export const costOf = (cfg: Pick<Config, 'spread' | 'spreads' | 'slip'>, pair: string) => (cfg.spread ?? cfg.spreads?.[pair] ?? 0) + 2 * cfg.slip;
 /** History only. Nothing in here can send an alert. */
 export function backtest(sid: number, name: string, ver: Version, cfg: Config, load: Load, find: Find): Backtest {
-  const pairs = cfg.pairs || ver.pairs, cost = cfg.spread + 2 * cfg.slip, months = (cfg.to - cfg.from) / MONTH, tf = cfg.tf || mainTf(ver, find); let trades: Trade[] = [], misses: Miss[] = [];
+  const pairs = cfg.pairs || ver.pairs, months = (cfg.to - cfg.from) / MONTH, tf = cfg.tf || mainTf(ver, find); let trades: Trade[] = [], misses: Miss[] = [];
   const seen = ver.conds.map(() => ({ on: 0, all: 0 })), part = (ver.parts || []).map(() => 0);
   for (const pair of pairs) {
-    const r = simulate(ver, pair, load, find, { from: cfg.from, to: cfg.to, cost, tf: cfg.tf, alertSide: ver.side === 'Alert only' ? (cfg.side === 'Sell' ? -1 : 1) : undefined });
+    const cost = costOf(cfg, pair), r = simulate(ver, pair, load, find, { from: cfg.from, to: cfg.to, cost, tf: cfg.tf, alertSide: ver.side === 'Alert only' ? (cfg.side === 'Sell' ? -1 : 1) : undefined });
     trades.push(...r.trades.filter((t) => t.at > cfg.from)); misses.push(...r.misses);
     const b = load(pair, tf), m = mainTf(ver, find), a = at(b, cfg.from) + 1, z = at(b, cfg.to);
     ver.conds.forEach((c, k) => { const x = compile(c.tf === m && !c.f ? { ...c, tf } : c, pair, load); for (let i = a; i <= z; i++) { seen[k].all++; if (x.ok(b.x[i])) seen[k].on++; } });

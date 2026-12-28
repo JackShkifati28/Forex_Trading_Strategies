@@ -1,11 +1,11 @@
 // OANDA v20 prices, kept in the local database so each candle is downloaded once.
-import type { DatabaseSync } from 'node:sqlite'; import type { Bars, Tf } from '../shared/types.ts'; import type { Prices, Quote } from '../shared/service.ts'; import { marketOpen } from '../shared/service.ts'; import { MS } from '../shared/engine.ts'; import { local } from '../shared/alerts.ts';
+import type { DatabaseSync } from 'node:sqlite'; import type { Bars, Tf } from '../shared/types.ts'; import type { Prices, Quote } from '../shared/service.ts'; import { marketOpen } from '../shared/service.ts'; import { MS, pip } from '../shared/engine.ts'; import { local } from '../shared/alerts.ts';
 interface Candle { complete: boolean; volume: number; time: string; mid: { o: string; h: string; l: string; c: string } }
 const G: Record<Tf, string> = { M5: 'M5', M15: 'M15', H1: 'H1', H4: 'H4', D: 'D', W: 'W', M: 'M' }, wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Months differ in length: a monthly candle closes at 5 PM in New York on the last day of its month. */
 export function monthEnd(open: number) { const d = new Date(open + 3 * 864e5), t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - 3 * 36e5; return local('America/New_York', t).hour === 16 ? t + 36e5 : t; }
 export class Oanda implements Prices {
-  sample = false; private db: DatabaseSync; private token: string; private account: string; private base: string; private names: string[] | null = null; private mem = new Map<string, Bars>(); private retry = new Map<string, number>(); private locks = new Map<string, Promise<boolean>>(); private now: () => number;
+  sample = false; private db: DatabaseSync; private token: string; private account: string; private base: string; private names: string[] | null = null; private mem = new Map<string, Bars>(); private retry = new Map<string, number>(); private wide = new Map<string, { v: number; at: number }>(); private locks = new Map<string, Promise<boolean>>(); private now: () => number;
   constructor(o: { db: DatabaseSync; token: string; account: string; base?: string; now?: () => number }) { this.db = o.db; this.token = o.token; this.account = o.account; this.base = o.base || 'https://api-fxpractice.oanda.com'; this.now = o.now || Date.now; }
   private async get<T>(path: string): Promise<T> {
     for (let i = 0; ; i++) {
@@ -17,6 +17,10 @@ export class Oanda implements Prices {
   }
   async pairs() { if (!this.names) { const r = await this.get<{ instruments: { name: string; type: string }[] }>(`/v3/accounts/${this.account}/instruments`); this.names = r.instruments.filter((i) => i.type === 'CURRENCY').map((i) => i.name).sort(); } return this.names; }
   async quotes(): Promise<Quote[]> { const p = await this.pairs(), r = await this.get<{ prices: { instrument: string; time: string; bids: { price: string }[]; asks: { price: string }[] }[] }>(`/v3/accounts/${this.account}/pricing?instruments=${encodeURIComponent(p.join(','))}`); return r.prices.filter((x) => x.bids?.length && x.asks?.length).map((x) => ({ pair: x.instrument, price: (Number(x.bids[0].price) + Number(x.asks[0].price)) / 2, at: Number(x.time) * 1000 })); }
+  /** Each pair's average spread in pips over about four months, late-evening widening included. Measured once a day. */
+  async spreads(pairs: string[]) {
+    const out: Record<string, number> = {}, todo = [...pairs]; await Promise.all(Array.from({ length: 4 }, async () => { for (let p = todo.pop(); p; p = todo.pop()) { const old = this.wide.get(p); if (old && this.now() - old.at < 864e5) { out[p] = old.v; continue; } const x = await this.get<{ candles: { complete: boolean; bid: { c: string }; ask: { c: string } }[] }>(`/v3/instruments/${p}/candles?price=BA&granularity=H4&count=500`), a = x.candles.filter((c) => c.complete).map((c) => (Number(c.ask.c) - Number(c.bid.c)) / pip(p)); if (!a.length) throw new Error('OANDA has no spread for ' + p); out[p] = Math.round(10 * a.reduce((s, v) => s + v, 0) / a.length) / 10; this.wide.set(p, { v: out[p], at: this.now() }); } })); return out;
+  }
   private put(pair: string, tf: Tf, cs: Candle[]) { const q = this.db.prepare('INSERT OR REPLACE INTO candles VALUES (?, ?, ?, ?, ?, ?, ?, ?)'); this.db.exec('BEGIN'); try { for (const c of cs) if (c.complete) q.run(pair, tf, Math.round(Number(c.time) * 1000), +c.mid.o, +c.mid.h, +c.mid.l, +c.mid.c, c.volume); this.db.exec('COMMIT'); } catch (e) { this.db.exec('ROLLBACK'); throw e; } }
   /** Makes sure candles from `from` up to the latest closed one are stored. Returns true if new ones arrived. */
   ensure(pair: string, tfs: Tf[], from: number, to: number): Promise<boolean> { const go = async () => { let news = false; for (const tf of tfs) { const k = pair + tf, p = (this.locks.get(k) || Promise.resolve(false)).catch(() => false).then(() => this.fill(pair, tf, from, to)); this.locks.set(k, p); news = (await p) || news; } return news; }; return go(); }

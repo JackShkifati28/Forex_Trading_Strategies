@@ -37,6 +37,7 @@ export class SamplePrices implements Prices {
   private roll() { const h = Math.floor(this.now() / H); if (h !== this.hour) { this.hour = h; this.get = samplePrices(this.now(), 260 + Math.floor((this.now() - SUN) / WEEK) - this.first); } }
   async pairs() { return SAMPLE_PAIRS; }
   async ensure(pair: string, tfs: Tf[]) { this.roll(); let news = false; for (const tf of tfs) { const x = this.get(pair, tf).x, z = x[x.length - 1]; if (this.seen.get(pair + tf) !== z) { this.seen.set(pair + tf, z); news = true; } } return news; }
+  async spreads(pairs: string[]) { return Object.fromEntries(pairs.map((p) => [p, p === 'USD_CNH' ? 9 : 1.5])); }
   load: Load = (pair, tf) => this.get(pair, tf);
   async quotes() { this.roll(); return SAMPLE_PAIRS.map((pair) => { const b = this.get(pair, 'H1'), z = b.c.length - 1; return { pair, price: b.c[z], at: b.x[z] }; }); }
 }

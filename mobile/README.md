@@ -7,7 +7,7 @@ A phone app for building forex strategies, watching them live, backtesting them,
 | Live | Signals as cards. Tap one for the chart, each condition with its values, and how it ended. Journal, alert settings and monitoring health are here too |
 | Views | Saved layouts of several strategy windows |
 | Strategies | Build from 76 indicators on any timeframe, combine strategies, keep versions |
-| Backtest | Test on history with spread, slippage and an unseen period, and compare up to three runs |
+| Backtest | Test on history with each pair's own spread, slippage and an unseen period, and compare up to three runs |
 | Chart | Candles with any indicators. Tap a candle to turn what happened there into an alert |
 
 Live monitoring and backtesting are separate, and both run the same engine. A backtest never sends alerts, and going live never needs a backtest. Editing a live strategy makes a new version, and the live one keeps running until you switch.
