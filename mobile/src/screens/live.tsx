@@ -4,7 +4,7 @@ import { show } from '../../shared/engine.ts';
 import type { Signal } from '../../shared/service.ts';
 import { useAct, useApp, useLoad } from '../ctx';
 import { Badge, MiniChart, TwoLines } from '../candles';
-import { Btn, Chip, H1, H2, Input, Item, Loading, Mark, Mut, Note, Pips, Row, Screen, Seg, Side, T, Tag, Tap, usePick } from '../ui';
+import { Gear, Btn, Chip, H1, H2, Input, Item, Loading, Mark, Mut, Note, Pips, Row, Screen, Seg, Side, T, Tag, Tap, usePick } from '../ui';
 import { useTheme } from '../theme';
 import { ago, day, month, plural, price, when } from '../format';
 import Svg, { Line as L } from 'react-native-svg';
@@ -16,7 +16,7 @@ const outcome = (s: Pick<Signal, 't'>) => (s.t.s === 0 ? null : s.t.out == null 
 export function Status({ s, size = 14 }: { s: Pick<Signal, 't'>; size?: number }) { const o = outcome(s); return o === 'open' ? <T b={700} s={size} c="acc">Active</T> : o ? <Row gap={4}><Mut s={size}>Ended</Mut><Pips n={s.t.pips} s={size} unit=" pips" /></Row> : <Mut s={size}>Alert</Mut>; }
 export function Live() {
   const { api, state, go, root } = useApp(), t = useTheme(), [f, setF] = useState('All'), [sid, setSid] = useState(0), [limit, setLimit] = useState(12), pick = usePick(), { data, error, load } = useLoad(() => api.call('live', { state: f, sid, limit }), [f, sid, limit]), h = healthText(state.health, state.now), strat = state.strategies.find((s) => s.id === sid);
-  return <Screen><Row style={{ justifyContent: 'space-between' }}><H1>Live</H1><Tag bg={h.bad ? 'deadbg' : 'livebg'} c={h.bad ? 'dn' : 'up'}>{h.tag}</Tag></Row><Mut s={15} style={{ marginBottom: 10 }}>{'What your strategies are detecting' + (state.sample ? '. Sample prices' : '')}</Mut>
+  return <Screen><Row><H1 style={{ flex: 1 }}>Live</H1><Tag bg={h.bad ? 'deadbg' : 'livebg'} c={h.bad ? 'dn' : 'up'}>{h.tag}</Tag><Gear /></Row><Mut s={15} style={{ marginBottom: 10 }}>{'What your strategies are detecting' + (state.sample ? '. Sample prices' : '')}</Mut>
     <Tap onPress={() => go('health')} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: h.bad ? t.deadbg : t.livebg, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, minHeight: 54 }}><View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: h.bad ? t.dn : t.up }} /><View style={{ flex: 1 }}><T b={700}>{h.t}</T><T s={13}>{h.s}</T></View><T s={14} b={600}>Details</T></Tap>
     <Row style={{ marginVertical: 8 }}><Btn small kind="quiet" tone="ink" style={{ flex: 1 }} onPress={() => go('journal')}>Journal</Btn><Btn small kind="quiet" tone="ink" style={{ flex: 1 }} onPress={() => go('controls')}>Alert settings</Btn></Row>
     {data && !data.strategies.length ? <View style={{ gap: 10, marginVertical: 10 }}><T>Nothing is live. Open a strategy and tap Go live, no backtest needed.</T><Btn tone="ink" onPress={() => root('strategies')}>Open strategies</Btn></View> : null}

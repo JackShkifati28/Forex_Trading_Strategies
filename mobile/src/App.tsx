@@ -3,26 +3,32 @@ import { ActivityIndicator, AppState, BackHandler, Platform, View, useColorSchem
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import Svg, { Path } from 'react-native-svg';
-import { ThemeContext, themes, useTheme } from './theme';
+import { LookContext, ThemeContext, themes, useTheme, type Look } from './theme';
 import { ApiError, demo, remote, type Client, type Out } from './api';
 import { AppContext, Shown, type Ctx, type Entry, type Tab } from './ctx';
 import { Btn, T, Tap } from './ui';
 import { read, write } from './storage';
 import { onOpen } from './push';
 import { Journal, Live, Why } from './screens/live';
-import { Controls, Health } from './screens/settings';
+import { Controls, Health, Settings } from './screens/settings';
 import { Views } from './screens/views';
 import { Strategies, StrategyScreen } from './screens/strategies';
 import { Build, Combine } from './screens/build';
 import { Backtest, Result, RunWhy } from './screens/backtest';
 import { Chart, Indicators, Markets } from './screens/chart';
 import { Connect } from './screens/connect';
-const SCREENS: Record<string, [ComponentType<any>, string]> = { live: [Live, 'Live'], why: [Why, 'Signal'], health: [Health, 'Monitoring health'], controls: [Controls, 'Alert settings'], journal: [Journal, 'Journal'], views: [Views, 'Views'], strategies: [Strategies, 'All strategies'], strategy: [StrategyScreen, 'Strategy'], build: [Build, 'Editor'], combine: [Combine, 'Editor'], backtest: [Backtest, 'Backtest'], result: [Result, 'Backtest results'], runwhy: [RunWhy, 'Trade'], chart: [Chart, 'Chart'], markets: [Markets, 'Markets'], indicators: [Indicators, 'Indicators'] };
+const SCREENS: Record<string, [ComponentType<any>, string]> = { live: [Live, 'Live'], why: [Why, 'Signal'], health: [Health, 'Monitoring health'], controls: [Controls, 'Alert settings'], settings: [Settings, 'Settings'], journal: [Journal, 'Journal'], views: [Views, 'Views'], strategies: [Strategies, 'All strategies'], strategy: [StrategyScreen, 'Strategy'], build: [Build, 'Editor'], combine: [Combine, 'Editor'], backtest: [Backtest, 'Backtest'], result: [Result, 'Backtest results'], runwhy: [RunWhy, 'Trade'], chart: [Chart, 'Chart'], markets: [Markets, 'Markets'], indicators: [Indicators, 'Indicators'] };
 const TABS: [Tab, string, string][] = [['live', 'Live', 'M12 13v8M12 11.5h.01M8.5 9.5a4.9 4.9 0 0 1 7 0M5 6a9.9 9.9 0 0 1 14 0'], ['views', 'Views', 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'], ['strategies', 'Strategies', 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4v6M8 14v6'], ['backtest', 'Backtest', 'M4 5v5h5M4.6 10a8 8 0 1 1-.4 4M12 8v4.5l3 1.8'], ['chart', 'Chart', 'M7 3v4M7 16v5M17 3v5M17 15v6M4.8 7h4.4v9H4.8zM14.8 8h4.4v7h-4.4z']];
 const DEMO = process.env.EXPO_PUBLIC_DEMO === '1', WEB = Platform.OS === 'web' && !DEMO; // in the shared sample page there is no browser history to use
-/** Follows the phone's setting. The shared sample page can also be told a theme by the page around it. */
-function useDark() { const sys = useColorScheme() === 'dark', get = () => (DEMO && Platform.OS === 'web' ? document.documentElement.dataset.theme : undefined), [set, put] = useState(get); useEffect(() => { if (!DEMO || Platform.OS !== 'web') return; const o = new MutationObserver(() => put(get())); o.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); return () => o.disconnect(); }, []); return set ? set === 'dark' : sys; } // eslint-disable-line
-export default function App() { const dark = useDark(); return <SafeAreaProvider><ThemeContext.Provider value={dark ? themes.dark : themes.light}><StatusBar style="auto" /><Root /></ThemeContext.Provider></SafeAreaProvider>; }
+/** The shared sample page can also be told a theme by the page around it. */
+function usePageTheme() { const get = () => (DEMO && Platform.OS === 'web' ? document.documentElement.dataset.theme : undefined), [set, put] = useState(get); useEffect(() => { if (!DEMO || Platform.OS !== 'web') return; const o = new MutationObserver(() => put(get())); o.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); return () => o.disconnect(); }, []); return set; } // eslint-disable-line
+export default function App() {
+  const phone = useColorScheme(), page = usePageTheme(), [look, put] = useState<Look | null>(null), dark = (look && look !== 'auto' ? look : page || phone) === 'dark', t = dark ? themes.dark : themes.light;
+  useEffect(() => { read('look').then((v) => put(v === 'light' || v === 'dark' ? v : 'auto')); }, []);
+  useEffect(() => { if (Platform.OS !== 'web' || !look) return; const r = document.documentElement; r.style.background = document.body.style.background = t.bg; r.style.colorScheme = t.dark ? 'dark' : 'light'; document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', t.bg)); }, [t, look]);
+  const looks = useMemo(() => ({ look: look || 'auto' as const, setLook: (l: Look) => { put(l); write('look', l === 'auto' ? null : l); } }), [look]);
+  return <SafeAreaProvider><LookContext.Provider value={looks}><ThemeContext.Provider value={t}><StatusBar style={dark ? 'light' : 'dark'} />{look ? <Root /> : <View style={{ flex: 1, backgroundColor: t.bg }} />}</ThemeContext.Provider></LookContext.Provider></SafeAreaProvider>;
+}
 function Root() {
   const t = useTheme(), [api, setApi] = useState<Client | null>(null), [ask, setAsk] = useState<string | null>(null), note = useRef<(s: string) => void>(() => {}), startDemo = useCallback(() => { demo((a, b) => note.current(a + '. ' + b)).then(setApi); }, []);
   useEffect(() => { (async () => { if (DEMO) return startDemo(); const code = await read('code'); if (!code) return setAsk(''); setApi(remote((await read('url')) || '', code)); })(); }, [startDemo]);

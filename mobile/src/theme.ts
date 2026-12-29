@@ -6,6 +6,10 @@ const dark: Theme = { bg: '#0c1628', soft: '#1d2a40', line: '#2b3a53', ink: '#f2
 export const themes = { light: light as Theme, dark };
 export const ThemeContext = createContext<Theme>(light);
 export const useTheme = () => useContext(ThemeContext);
+/** Chosen in the app's settings and kept on this phone. Automatic follows the phone. */
+export type Look = 'auto' | 'light' | 'dark';
+export const LookContext = createContext<{ look: Look; setLook: (l: Look) => void }>({ look: 'auto', setLook: () => {} });
+export const useLook = () => useContext(LookContext);
 export const FONT = Platform.OS === 'web' ? "'Hanken Grotesk', system-ui, -apple-system, sans-serif" : undefined;
 /** The colours a line on a chart can have, in order. */
 export const lineColors = (t: Theme) => [t.acc, t.two, t.three, t.hist, t.up, t.dn];

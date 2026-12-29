@@ -1,15 +1,26 @@
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useAct, useApp, useLoad } from '../ctx';
-import { Btn, H1, H2, Item, Link, Loading, Mut, Note, Row, Screen, Setting, T, usePick } from '../ui';
-import { useTheme } from '../theme';
+import { Btn, H1, H2, Item, Link, Loading, Mut, Note, Row, Screen, Seg, Setting, T, usePick } from '../ui';
+import { useLook, useTheme } from '../theme';
+import { read } from '../storage';
 import { ago, day, hour, plural, when } from '../format';
 import { healthText } from './live';
 import { pushState, turnOff, turnOn, type PushState } from '../push';
 import type { PushInfo } from '../api';
 const PUSH: Record<PushState, [string, string]> = { on: ['On', 'This phone gets alerts'], off: ['Off', 'Turn them on to get alerts on this phone'], blocked: ['Blocked', 'Allow notifications for this app in your phone\u2019s settings'], install: ['Not yet', 'In Safari, tap Share, then Add to Home Screen, and open the app from there'], unsupported: ['Unavailable', 'This browser can\u2019t show them'] };
+const DEMO_PAGE = process.env.EXPO_PUBLIC_DEMO === '1';
+export function Settings() {
+  const { api, state, go, signOut } = useApp(), { look, setLook } = useLook(), { act } = useAct(), [url, setUrl] = useState(''), a = state.alerts, h = healthText(state.health, state.now);
+  useEffect(() => { read('url').then((u) => setUrl((u || (Platform.OS === 'web' ? location.origin : '')).replace(/^https?:\/\//, ''))); }, []);
+  return <Screen back><H1>Settings</H1>
+    <H2>Appearance</H2><Seg options={[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Automatic']] as const} value={look} onChange={setLook} /><Mut style={{ marginTop: 8 }}>{look === 'auto' ? 'Follows your phone, so it changes when your phone does' : `Stays ${look}, whatever your phone is set to`}</Mut>
+    <H2>Alerts</H2><Setting l="Alert settings" s="Quiet hours, limits and grouping" v={a.quiet ? 'Quiet hours on' : 'Change'} onPress={() => go('controls')} /><Setting l="Phone alerts and health" s="Turn alerts on, send a test, see if checks are running" v={h.bad ? 'On hold' : 'Working'} onPress={() => go('health')} />
+    <H2>Connection</H2><Item><View style={{ flex: 1 }}><T b={600}>{api.demo ? 'Sample version' : 'Your server'}</T><Mut>{api.demo ? 'Made-up prices, kept only until you leave' : url}</Mut></View></Item>
+    <Btn tone="ink" style={{ marginTop: 6 }} onPress={() => act(async () => { if (!api.demo) await turnOff(api).catch(() => {}); signOut(); })}>{api.demo ? (DEMO_PAGE ? 'Start again with fresh samples' : 'Leave the sample version') : 'Disconnect this phone'}</Btn>{api.demo ? null : <Mut style={{ marginTop: 8 }}>You will need your access code to connect again. Strategies and signals stay on your server</Mut>}</Screen>;
+}
 export function Health() {
-  const { api, state, reload, signOut, toast } = useApp(), t = useTheme(), h = state.health, x = healthText(h, state.now), s = state.hset, pick = usePick(), { act, busy } = useAct(), [push, setPush] = useState<PushState | null>(null), notes = useLoad(() => api.call('notes'), []), info = useLoad<PushInfo | null>(() => (api.demo ? Promise.resolve(null) : api.raw<PushInfo>('pushKey')), [push]);
+  const { api, state, reload, toast } = useApp(), t = useTheme(), h = state.health, x = healthText(h, state.now), s = state.hset, pick = usePick(), { act, busy } = useAct(), [push, setPush] = useState<PushState | null>(null), notes = useLoad(() => api.call('notes'), []), info = useLoad<PushInfo | null>(() => (api.demo ? Promise.resolve(null) : api.raw<PushInfo>('pushKey')), [push]);
   useEffect(() => { if (!api.demo) pushState().then(setPush); }, [api]); const save = (p: object) => act(async () => { await api.call('saveHealth', p); await reload(); }), n = state.strategies.filter((q) => q.live).length, lastTg = notes.data?.find((q) => q.where !== 'Phone'), row = (l: string, d: string, v: string, ok: boolean | null) => <Item key={l}><View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ok == null ? t.mut : ok ? t.up : t.dn }} /><View style={{ flex: 1 }}><T b={600}>{l}</T><Mut>{d}</Mut></View><T s={14} b={700} c={ok == null ? 'mut' : ok ? 'up' : 'dn'}>{v}</T></Item>;
   const devices = info.data?.devices.length || 0, wantsPhone = state.strategies.some((q) => q.live && q.send.includes('Phone')), test = (where: 'Phone' | 'Telegram') => act(async () => { const r = await api.call('test', { where }); notes.load(); if (!api.demo) toast(r.sent ? 'Test sent' : r.error || 'The test did not arrive'); });
   return <Screen back><H1>Monitoring health</H1><Note bg={x.bad ? 'deadbg' : 'livebg'}><T s={18} b={700}>{x.t}</T><T>{h.ok ? x.s + '.' : `${h.error}. Signals are on hold, and any that you missed are added when prices return.`}</T></Note>
@@ -19,7 +30,7 @@ export function Health() {
     <H2>Past interruptions</H2>{h.past.length ? h.past.map((p) => <Item key={p.from}><View><T b={600}>{`${when(p.from)}, for ${ago(p.to - p.from).replace(' ago', '').replace('just now', 'under a minute')}`}</T><Mut>{`${p.why}. ${p.late ? plural(p.late, 'signal') + ' found late' : 'No signals missed'}`}</Mut></View></Item>) : <Mut s={15}>None so far.</Mut>}
     {notes.data?.length ? <><H2>Recent alerts</H2>{notes.data.slice(0, 8).map((q, i) => <Item key={i}><View style={{ flex: 1 }}><T b={600}>{q.title}</T><Mut>{`${when(q.at)}. ${q.sent ? 'Delivered' : q.error || 'Not delivered'}`}</Mut></View></Item>)}</> : null}
     {info.data?.devices.length ? <><H2>Phones that get alerts</H2>{info.data.devices.map((d) => <Item key={d.id}><View style={{ flex: 1 }}><T b={600}>{d.label}</T><Mut>{'Added ' + day(d.added)}</Mut></View><Link tone="dn" onPress={() => act(async () => { await api.raw('pushRemove', { id: d.id }); await info.load(); })}>Remove</Link></Item>)}</> : null}
-    <View style={{ marginTop: 22 }}><Btn tone="ink" onPress={() => act(async () => { if (!api.demo) await turnOff(api).catch(() => {}); signOut(); })}>{api.demo ? (process.env.EXPO_PUBLIC_DEMO === '1' ? 'Start again with fresh samples' : 'Leave the sample version') : 'Disconnect this phone'}</Btn></View>{pick.el}</Screen>;
+    {pick.el}</Screen>;
 }
 export function Controls() {
   const { api, state, reload } = useApp(), a = state.alerts, pick = usePick(), { act } = useAct(), pv = useLoad(() => api.call('alertPreview'), [JSON.stringify(a)], 0), save = (p: object) => act(async () => { await api.call('saveAlerts', { tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...p }); await reload(); }), hrs = Array.from({ length: 24 }, (_, v) => ({ v, n: hour(v) })), d = pv.data;
