@@ -1,0 +1,35 @@
+[Unit]
+Description=Forex app server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=forexapp
+WorkingDirectory=/opt/forex-app/code/server
+EnvironmentFile=/opt/forex-app/env
+Environment=HOST=127.0.0.1 PORT=8080 PROXIED=1 NODE_ENV=production DB_FILE=/var/lib/forex-app/app.db WEB_DIR=/opt/forex-app/code/dist
+ExecStart=/opt/forex-app/node/bin/node --max-old-space-size=160 --max-semi-space-size=2 main.ts
+Restart=always
+RestartSec=15
+StateDirectory=forex-app
+StateDirectoryMode=0700
+
+# The Telegram bot shares this machine and comes first: when memory or processor time is short, this app gives way.
+MemoryHigh=300M
+MemoryMax=340M
+CPUWeight=20
+CPUQuota=60%
+OOMScoreAdjust=800
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+InaccessiblePaths=-/opt/forex
+
+[Install]
+WantedBy=multi-user.target

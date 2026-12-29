@@ -1,0 +1,1 @@
+{ "name": "forex-app-server", "private": true, "type": "module", "engines": { "node": ">=22.18" }, "scripts": { "start": "node --env-file-if-exists=.env main.ts" }, "dependencies": { "web-push": "^3.6.7" } }

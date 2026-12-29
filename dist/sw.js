@@ -1,0 +1,5 @@
+// Shows alerts that arrive while the app is closed, and opens the right signal when one is tapped.
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('push', (e) => { let d = {}; try { d = e.data.json(); } catch { /* show something anyway: iPhones stop alerts that show nothing */ } e.waitUntil(self.registration.showNotification(d.title || 'Forex Alerts', { body: d.body || 'Open the app to see it.', icon: '/icon-192.png', badge: '/icon-192.png', data: { key: d.key || null } })); });
+self.addEventListener('notificationclick', (e) => { e.notification.close(); const key = e.notification.data && e.notification.data.key; e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (l) => { if (l.length) { await l[0].focus(); l[0].postMessage({ signal: key }); } else await self.clients.openWindow(key ? '/?signal=' + encodeURIComponent(key) : '/'); })); });

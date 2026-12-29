@@ -1,0 +1,11 @@
+import { mkdirSync, existsSync } from 'node:fs'; import { dirname, resolve } from 'node:path'; import { SqliteStore, openDb } from './store.ts'; import { Oanda } from './oanda.ts'; import { Notifier } from './notify.ts'; import { serve } from './http.ts'; import { Service } from '../shared/service.ts'; import { SamplePrices } from '../shared/sample.ts';
+const E = process.env, stop = (m: string) => { console.error(m); process.exit(1); }, sample = E.SAMPLE === '1';
+if (!sample && (!E.API_TOKEN || !E.ACCOUNT_ID)) stop('Set API_TOKEN and ACCOUNT_ID (the same names the bot uses), or SAMPLE=1 to try it on made-up prices.');
+const code = E.APP_CODE || ''; if (code.length < 16) stop('Set APP_CODE to a long access code (16 characters or more). You type it once on the phone.');
+const file = resolve(E.DB_FILE || 'data/app.db'); mkdirSync(dirname(file), { recursive: true }); const db = openDb(file), store = new SqliteStore(db);
+const prices = sample ? new SamplePrices() : new Oanda({ db, token: E.API_TOKEN!, account: E.ACCOUNT_ID!, base: E.OANDA_URL }), telegram = E.TELEGRAM_API_TOKEN && E.GROUP_ID ? { token: E.TELEGRAM_API_TOKEN, chat: E.GROUP_ID } : undefined;
+const notifier = new Notifier(store, { subject: E.CONTACT || 'https://github.com', telegram }), service = new Service({ store, prices, deliver: notifier.deliver, config: { push: true, telegram: !!telegram } });
+const web = resolve(E.WEB_DIR || '../dist'); const http = serve({ service, notifier, code, web: existsSync(web) ? web : undefined, proxied: E.PROXIED === '1' });
+let ready = false, closing = false; async function loop() { if (closing) return; try { if (!ready) { await service.setup({ back: sample ? 60 : 0 }); ready = true; } await service.tick(); } catch (e) { console.error(new Date().toISOString(), (e as Error).message); } setTimeout(loop, 60000 - (Date.now() % 60000) + 4000); }
+http.listen(Number(E.PORT || 8080), E.HOST || '0.0.0.0', () => { console.log('Forex app server is on port ' + (E.PORT || 8080) + (sample ? ', on made-up prices' : '')); loop(); });
+for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => { closing = true; http.close(() => { db.close(); process.exit(0); }); http.closeAllConnections(); });
