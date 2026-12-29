@@ -1,8 +1,9 @@
 // Notifications for the app installed from a build (not the Home Screen web version, see push.web.ts).
-import * as Device from 'expo-device'; import * as Notifications from 'expo-notifications'; import Constants from 'expo-constants'; import { Platform } from 'react-native'; import type { Client } from './api';
+import * as Device from 'expo-device'; import * as Notifications from 'expo-notifications'; import Constants, { ExecutionEnvironment } from 'expo-constants'; import { Platform } from 'react-native'; import type { Client } from './api';
 export type PushState = 'on' | 'off' | 'blocked' | 'install' | 'unsupported';
 Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }) });
-const project = () => Constants.expoConfig?.extra?.eas?.projectId as string | undefined;
+/** Expo Go cannot receive notifications, so there it counts as having no project. */
+const project = () => Constants.executionEnvironment === ExecutionEnvironment.StoreClient ? undefined : Constants.expoConfig?.extra?.eas?.projectId as string | undefined;
 export async function pushState(): Promise<PushState> { if (!Device.isDevice || !project()) return 'unsupported'; const p = await Notifications.getPermissionsAsync(); return p.granted ? 'on' : p.canAskAgain ? 'off' : 'blocked'; }
 export async function turnOn(api: Client): Promise<PushState> {
   if (!Device.isDevice || !project()) return 'unsupported'; if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('default', { name: 'Signals', importance: Notifications.AndroidImportance.HIGH });
